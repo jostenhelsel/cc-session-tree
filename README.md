@@ -17,12 +17,14 @@ A Claude Code mod that shows your sessions as a tree instead of a flat list, so 
 
 ## Install
 
-Needs Claude Code 2.1.351 or later in a terminal (mods don't run in claude.ai chat).
+Needs Claude Code 2.1.351 or later in a terminal (mods don't run in claude.ai chat). Clone the repo, then install it from the clone so it loads in every session and project:
 
 ```bash
 git clone https://github.com/jostenhelsel/cc-session-tree
-claude --plugin-dir /path/to/cc-session-tree
+claude plugin install session-tree --marketplace ./cc-session-tree
 ```
+
+This adds the clone as a marketplace in your user settings and reads the mod straight from that folder, so a `git pull` there updates it (restart open sessions to pick it up). `claude plugin disable session-tree@cc-session-tree` turns it off. For a one-off try without installing, `claude --plugin-dir ./cc-session-tree`.
 
 ## Use
 
@@ -36,12 +38,13 @@ Sessions made before the mod was installed are placed from Claude Code's transcr
 ## Layout
 
 ```
-.claude-plugin/plugin.json   the mod's name and version
-hooks/hooks.json             points Claude Code at the hooks module
-hooks/register.js            hooks: /tree, recording /branch and /fork, the pane
-hooks/lineage.js             pure logic: reading transcripts, building the tree, names
-tests/                       claude plugin test suites and a transcript fixture
-docs/NOTES.md                how it works, what's known about session files, open questions
+.claude-plugin/plugin.json       the mod's name and version
+.claude-plugin/marketplace.json  lets claude plugin install find the mod here
+hooks/hooks.json                 points Claude Code at the hooks module
+hooks/register.js                hooks: /tree, recording /branch and /fork, the pane
+hooks/lineage.js                 pure logic: reading transcripts, building the tree, names
+tests/                           claude plugin test suites and a transcript fixture
+docs/NOTES.md                    how it works, what's known about session files, open questions
 ```
 
 `register.js` is the only file that calls the mods API; `lineage.js` has none, so the tree logic is tested without firing events. Run `claude plugin validate .` and `claude plugin test` before pushing; edits to `hooks/*.js` hot-reload in a `--plugin-dir` session.

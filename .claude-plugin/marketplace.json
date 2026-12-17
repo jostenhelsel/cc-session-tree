@@ -1,0 +1,11 @@
+{
+  "name": "cc-session-tree",
+  "owner": { "name": "Josten Helsel" },
+  "plugins": [
+    {
+      "name": "session-tree",
+      "source": "./",
+      "description": "Shows your Claude Code sessions as a tree of /branch, /fork and /compact links, with subagents nested under the session that started them"
+    }
+  ]
+}
