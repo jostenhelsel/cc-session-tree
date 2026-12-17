@@ -35,6 +35,12 @@ This adds the clone as a marketplace in your user settings and reads the mod str
 
 Sessions made before the mod was installed are placed from Claude Code's transcript files, so the tree works on existing projects too.
 
+## Caveat: it reads transcripts
+
+Claude Code has no supported way to ask which session another came from. The mod records `/branch` and `/fork` as they happen through the mods API, but for everything else (sessions made before it was installed, `/compact`, names) it parses the session transcript files in `~/.claude/projects/`, including an undocumented `derived-from` line and `custom-title.json`. That format is internal and can change in any Claude Code release, so links or names may break after an update.
+
+The goal is to move to a supported inheritance interface if Claude Code ever offers one, and drop the transcript parsing. What the mod currently reads and why is in [docs/NOTES.md](docs/NOTES.md).
+
 ## Layout
 
 ```
