@@ -41,24 +41,36 @@ function stubSession(on, saved: Map<string, unknown>, session: { id: string; toa
 }
 
 // Only core can answer session.load with a new id (a test's hook may only skip),
-// so this checks what the mod's session.load hook does after core's swap.
-test('/branch records the new session as a child of the old one', async ($, on) => {
-  const saved = new Map<string, unknown>()
-  stubSession(on, saved, { id: 'parent-id' })
+// so these call the mod's swap step directly, with a small stand-in for the $ a
+// plugin gets (the test's own $ is the engine's, which has no store of its own).
+function fakePlugin$(saved: Map<string, unknown>) {
+  return {
+    store: {
+      get: async (key: string) => saved.get(key),
+      set: async (key: string, value: unknown) => {
+        saved.set(key, value)
+      },
+    },
+    session: { cwd: async () => '/work' },
+    ui: { invalidate: () => {} },
+  }
+}
 
-  await recordSwap($, { parent: 'parent-id', child: 'child-id', command: 'branch', args: 'try-streaming', input: {} })
+test('/branch records the new session as a child of the old one', async () => {
+  const saved = new Map<string, unknown>()
+
+  await recordSwap(fakePlugin$(saved), { parent: 'parent-id', child: 'child-id', command: 'branch', args: 'try-streaming', input: {} })
 
   expect(saved.get('edge:child-id')).toMatchObject({ child: 'child-id', parent: 'parent-id', kind: 'branch' })
-  expect(saved.get('session:child-id')).toMatchObject({ title: 'try-streaming' })
+  expect(saved.get('session:child-id')).toMatchObject({ title: 'try-streaming', cwd: '/work' })
 })
 
-test('/resume of a saved session adds no link', async ($, on) => {
+test('/resume of a saved session adds no link', async () => {
   const saved = new Map<string, unknown>()
-  stubSession(on, saved, { id: 'parent-id' })
 
-  await recordSwap($, { parent: 'parent-id', child: 'other-id', command: 'resume', args: '', input: { id: 'other-id' } })
+  await recordSwap(fakePlugin$(saved), { parent: 'parent-id', child: 'other-id', command: 'resume', args: '', input: { id: 'other-id' } })
 
-  expect(saved.has('edge:other-id')).toBe(false)
+  expect(saved.size).toBe(0)
 })
 
 test('/tree prints the tree as text where nothing draws', async ($, on) => {
