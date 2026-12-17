@@ -398,7 +398,7 @@ export function register(on) {
       flexDirection: 'column',
       children: [
         ...rows.map((row) => {
-          if (row.type === 'session' && !row.isCurrent) {
+          if (row.type === 'session' && row.id !== currentId) {
             return Button({ key: 'session:' + row.id, label: line(row), plain: true, onPress: () => switchTo($, row.id) })
           }
           if (row.type === 'agent' && row.sessionId === currentId && row.isLive) {

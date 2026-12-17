@@ -4,14 +4,15 @@ A Claude Code mod that shows your sessions as a tree instead of a flat list, so 
 
 ```
 ● Refactor auth module
-├─ ⑂ try-oauth2  ← you are here
-│  ├─ ◦ Find callers of login() (running)
-│  │  └─ ⇢ Try fix B
-│  └─ ⤓ 3f2a9c1e
+├─ ⑂ try-oauth2  ⤓2  ← you are here
+│  └─ ◦ Find callers of login() (running)
+│     └─ ⇢ Try fix B
 └─ ⇉ open a draft PR
 ```
 
-`●` root · `⑂` /branch · `⇉` /fork · `⤓` /compact · `◦` subagent · `⇢` forked subagent or /subtask
+`●` root · `⑂` /branch · `⇉` /fork · `◦` subagent · `⇢` forked subagent or /subtask
+
+The glyph shows where a session came from. `/compact` only continues the same work, so a chain of compactions stays one line with a count (`⤓2`), and Enter on it resumes the newest session in the chain.
 
 `/clear` isn't shown as a link, since no context carries over; a cleared session starts its own tree.
 

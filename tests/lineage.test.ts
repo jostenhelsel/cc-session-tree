@@ -204,3 +204,23 @@ test('a large transcript keeps only the lines the mod reads after its first chun
   ].join('\n')
   expect(linesWorthKeeping(text).split('\n').length).toBe(3)
 })
+
+test('a chain of /compacts folds into one node that switches to the newest session', () => {
+  const s = (id, meta = {}) => ({ key: sessionKey(id), value: { id, ...meta } })
+  const e = (child, parent, kind, at) => ({ key: edgeKey(child), value: { child, parent, kind, at } })
+  const records = indexRecords([
+    s('root', { aiTitle: 'Root work' }), s('r2'), s('r3', { aiTitle: 'Later title' }),
+    s('br', { customTitle: 'my branch' }), s('br2'), s('fk', { prompt: 'fork prompt' }),
+    e('r2', 'root', 'compact', 1), e('r3', 'r2', 'compact', 5),
+    e('br', 'root', 'branch', 2), e('br2', 'br', 'compact', 3), e('fk', 'r2', 'fork', 4),
+  ])
+  const tree = buildTree('root', records, { currentId: 'r2' })
+  expect(tree.id).toBe('r3')
+  expect(formatText(flatten(tree))).toBe(
+    ['● Root work  ⤓2  ← you are here', '├─ ⑂ my branch  ⤓1', '└─ ⇉ fork prompt'].join('\n'),
+  )
+  expect(formatText(flatten(buildTree('root', records, { ids: true })))).toBe(
+    ['● r3  ⤓2', '├─ ⑂ br2  ⤓1', '└─ ⇉ fk'].join('\n'),
+  )
+  expect(isOrphan(buildTree('br', records, {}))).toBe(true)
+})

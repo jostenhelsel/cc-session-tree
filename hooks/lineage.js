@@ -144,20 +144,52 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
   const liveById = new Map(live.map((a) => [a.id, a]))
   const seen = new Set()
 
+  // A /compact only carries the same work on, so a chain of compactions is one
+  // node: it keeps the glyph of where the chain started, counts its compactions,
+  // and Enter on it resumes the newest session. Branches made from any session
+  // in the chain hang under the one node.
+  function compactChain(id) {
+    const chain = [id]
+    let at = id
+    for (;;) {
+      seen.add(at)
+      const next = (childrenOf.get(at) ?? [])
+        .filter((e) => e.kind === 'compact' && !seen.has(e.child))
+        .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]
+      if (!next) return chain
+      chain.push(next.child)
+      at = next.child
+    }
+  }
+
+  // The chain's name: a name someone gave a later session, else the first's
+  function chainLabel(chain) {
+    for (const member of [...chain].reverse()) {
+      const meta = sessions.get(member)
+      if (['customTitle', 'renamedTo', 'branchName'].some((f) => typeof meta?.[f] === 'string' && meta[f].trim())) {
+        return sessionLabel(meta, member)
+      }
+    }
+    return sessionLabel(sessions.get(chain[0]), chain[0])
+  }
+
   function sessionNode(id, kind) {
-    seen.add(id)
-    const meta = sessions.get(id)
-    const kids = (childrenOf.get(id) ?? [])
-      .filter((e) => !seen.has(e.child))
+    const chain = compactChain(id)
+    const newest = chain[chain.length - 1]
+    const kids = chain
+      .flatMap((member) => (childrenOf.get(member) ?? []).filter((e) => !seen.has(e.child)))
       .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
-      .map((e) => sessionNode(e.child, e.kind))
+      .map((e) => (seen.has(e.child) ? null : sessionNode(e.child, e.kind)))
+      .filter(Boolean)
     return {
       type: 'session',
-      id,
+      id: newest,
+      chain,
+      compactions: chain.length - 1,
       kind,
-      label: ids ? shortId(id) : sessionLabel(meta, id),
-      isCurrent: id === currentId,
-      children: [...agentNodes(id), ...kids],
+      label: ids ? shortId(newest) : chainLabel(chain),
+      isCurrent: chain.includes(currentId),
+      children: [...chain.flatMap((member) => agentNodes(member)), ...kids],
     }
   }
 
@@ -200,7 +232,8 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
 
 // Flatten a tree into display rows with box-drawing prefixes
 // A tree is an orphan when its root session has no parent (it is a root) and no
-// /branch, /fork, /clear or /compact children. Subagents don't count as links.
+// /branch or /fork children. Subagents don't count as links, and /compact
+// folds into the session's own node.
 export function isOrphan(tree) {
   return tree.type === 'session' && !tree.children.some((c) => c.type === 'session')
 }
@@ -216,7 +249,7 @@ export function flatten(node, prefix = '', isLast = true, isRoot = true) {
       sessionId: node.sessionId,
       isLive: node.status !== undefined,
       prefix: prefix + branch,
-      text: GLYPH[node.kind] + ' ' + node.label + (node.status ? ' (' + node.status + ')' : ''),
+      text: GLYPH[node.kind] + ' ' + node.label + (node.compactions ? '  ' + GLYPH.compact + node.compactions : '') + (node.status ? ' (' + node.status + ')' : ''),
     },
   ]
   const childPrefix = isRoot ? '' : prefix + (isLast ? '   ' : '│  ')
