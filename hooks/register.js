@@ -7,6 +7,8 @@
 //                            just before (`command.run`) to name the kind of swap.
 //   - /fork (agent view)  -> `command.run` for `fork`: the new background session's
 //                            id is parsed from the command's confirmation text.
+//   - older sessions      -> `derived-from` records in this project's transcript
+//                            files, read once per process (and on /tree rescan).
 //   - subagents, /subtask,
 //     forked subagents    -> `agent.spawn` (stored), plus `$.agent.list()` (live
 //                            status and parentId) when drawing.
@@ -24,6 +26,7 @@ import {
   agentKey,
   buildTree,
   classifySwap,
+  edgeFromTranscript,
   edgeKey,
   findSessionId,
   flatten,
@@ -31,7 +34,9 @@ import {
   indexRecords,
   PREFIX,
   rootOf,
+  scanKey,
   sessionKey,
+  shouldStoreBackfill,
   titleFrom,
 } from './lineage.js'
 
@@ -44,6 +49,8 @@ let lastCommand = null
 let lastCommandArgs = ''
 // Whether /tree should show every root in this folder, not just the current tree
 let showAll = false
+// Whether this process has already read the transcripts folder once
+let backfilled = false
 
 // Read every record this mod has stored
 async function loadRecords($) {
@@ -76,6 +83,49 @@ async function buildRows($) {
   return rows
 }
 
+// Read the derived-from records in this project's transcripts, so sessions made
+// before the mod was installed (or from the shell) still get their parent.
+// Only files that changed since the last scan are read again.
+async function backfill($, force) {
+  const info = await $.session.info()
+  if (!info.transcriptPath) return 0
+  const dir = info.transcriptPath.slice(0, info.transcriptPath.lastIndexOf('/'))
+  const cwd = await $.session.cwd()
+  let added = 0
+  for (const entry of await $.fs.list(dir)) {
+    if (entry.kind !== 'file' || !entry.name.endsWith('.jsonl')) continue
+    const id = entry.name.slice(0, -'.jsonl'.length)
+    const seen = await $.store.get(scanKey(id))
+    if (!force && seen && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
+    const text = await $.fs.read(dir + '/' + entry.name)
+    const edge = edgeFromTranscript(text, id, entry.mtimeMs)
+    if (edge && shouldStoreBackfill(await $.store.get(edgeKey(edge.child)), edge)) {
+      await $.store.set(edgeKey(edge.child), edge)
+      for (const sid of [edge.child, edge.parent]) {
+        if (!(await $.store.get(sessionKey(sid)))) await $.store.set(sessionKey(sid), { id: sid, cwd })
+      }
+      added += 1
+    }
+    await $.store.set(scanKey(id), { mtimeMs: entry.mtimeMs, size: entry.size })
+  }
+  return added
+}
+
+// Backfill once per process, quietly: a failure leaves the tree as it was
+async function backfillOnce($) {
+  if (backfilled) return
+  backfilled = true
+  try {
+    await backfill($, false)
+  } catch (err) {
+    try {
+      $.ui.log('session-tree: transcript backfill failed: ' + String(err?.message ?? err), { to: 'debug' })
+    } catch {
+      // Nowhere to log; the tree simply shows what the mod saw itself
+    }
+  }
+}
+
 // Make sure the current session has a record, without overwriting its title
 async function noteSession($, id, fields) {
   const held = await $.store.get(sessionKey(id))
@@ -96,6 +146,8 @@ async function openFromKey($, e, next) {
   if (box.text !== '') return next(e)
   showAll = false
   await openPane($)
+  // After the pane is open, so the key isn't held while files are read
+  backfillOnce($).then(() => $.ui.invalidate('ui.render'))
   // No next: the key is ours and goes no further
   return {}
 }
@@ -128,7 +180,7 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'tree',
-      description: 'Show this session in a tree of branches, forks and subagents (/tree all, /tree text)',
+      description: 'Show this session in a tree of branches, forks and subagents (/tree all, /tree text, /tree rescan)',
     })
     await noteSession($, await $.session.id(), {})
     return next(e)
@@ -148,7 +200,14 @@ export function register(on) {
   on('command.run', async ($, e, next) => {
     if (e.command === 'tree') {
       const args = e.args.trim()
-      showAll = args.split(/\s+/).includes('all')
+      const words = args.split(/\s+/)
+      if (words.includes('rescan')) {
+        const added = await backfill($, true)
+        $.ui.invalidate('ui.render')
+        return { text: 'Session tree: read every transcript in this project, ' + added + ' parent link' + (added === 1 ? '' : 's') + ' added or updated.' }
+      }
+      await backfillOnce($)
+      showAll = words.includes('all')
       const surfaces = await $.session.surfaces()
       if (args.split(/\s+/).includes('text') || surfaces.length === 0) {
         return { text: formatText(await buildRows($)) }

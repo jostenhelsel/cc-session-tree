@@ -1,0 +1,4 @@
+{"type": "user", "message": {"role": "user", "content": "hello"}}
+{"type":"derived-from","v":1,"sessionId":"0844a5c7-2ce1-45cd-ae54-5986f7e3ae75","sessions":[{"type":"claude_code_session","id":"94c7ea2a-b656-463a-bdd9-31ffb91eeeb8","via":"compact"},{"type":"claude_code_session","id":"94c7ea2a-b656-463a-bdd9-31ffb91eeeb8","via":"fork"}]}
+{"type":"assistant", not json
+{"type": "derived-from", "v": 2, "sessionId": "x", "sessions": [{"type": "something_else", "id": "y"}]}

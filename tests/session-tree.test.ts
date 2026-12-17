@@ -17,7 +17,7 @@ const PANE = {
 } as const
 
 // Stubs every test needs: a Map-backed store, a session id we control, no live agents
-function stubSession(on, saved: Map<string, unknown>, session: { id: string }) {
+function stubSession(on, saved: Map<string, unknown>, session: { id: string }, transcriptPath = '') {
   on('store.get', ($, e) => ({ value: saved.get(e.key) }))
   on('store.set', ($, e) => {
     saved.set(e.key, e.value)
@@ -26,6 +26,8 @@ function stubSession(on, saved: Map<string, unknown>, session: { id: string }) {
   on('store.keys', () => ({ value: [...saved.keys()] }))
   on('session.id', () => ({ value: session.id }))
   on('session.cwd', () => ({ value: '/work' }))
+  // No transcript folder unless a test gives one, so the backfill finds nothing
+  on('session.info', () => ({ value: { transcriptPath } }))
   on('session.surfaces', () => ({ value: [] }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: undefined }))
@@ -92,4 +94,27 @@ test('pressing another session in the pane switches to it', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'session:p' })
   expect(loaded).toEqual(['p'])
+})
+
+test('/tree rescan links sessions from derived-from records in transcripts', async ($, on) => {
+  const saved = new Map<string, unknown>()
+  const dir = '/home/me/.claude/projects/-work'
+  stubSession(on, saved, { id: 'child' }, dir + '/child.jsonl')
+  on('fs.list', () => ({
+    value: [
+      { name: 'child.jsonl', kind: 'file', size: 100, mtimeMs: 5 },
+      { name: 'parent.jsonl', kind: 'file', size: 50, mtimeMs: 4 },
+      { name: 'notes.txt', kind: 'file', size: 1, mtimeMs: 1 },
+    ],
+  }))
+  on('fs.read', ($, e) => ({
+    value: e.path.endsWith('/child.jsonl')
+      ? '{"type":"user"}\n{"type":"derived-from","v":1,"sessionId":"child","sessions":[{"type":"claude_code_session","id":"parent","via":"compact"},{"type":"claude_code_session","id":"parent","via":"fork"}]}\n'
+      : '{"type":"user"}\n',
+  }))
+
+  const answer = await $.command.run({ command: 'tree', args: 'rescan' })
+  expect(answer.text).toBe('Session tree: read every transcript in this project, 1 parent link added or updated.')
+  expect(saved.get('edge:child')).toMatchObject({ parent: 'parent', kind: 'fork', source: 'transcript' })
+  expect(saved.get('scan:parent')).toEqual({ mtimeMs: 4, size: 50 })
 })

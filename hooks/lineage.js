@@ -5,7 +5,10 @@
 // (one key per record, so two sessions writing at once don't overwrite each other):
 //
 //   session:<id>            { id, cwd, title, startedAt }
-//   edge:<childId>          { child, parent, kind, at }      kind: 'branch' | 'fork' | 'clear'
+//   edge:<childId>          { child, parent, kind, at, source? }
+//                           kind: 'branch' | 'fork' | 'clear' | 'compact' | 'derived'
+//                           source: 'transcript' when backfilled from a derived-from record
+//   scan:<sessionId>        { mtimeMs, size }  a transcript already read for backfill
 //   agent:<sessionId>:<id>  { id, sessionId, parentAgentId, type, description, isFork, at }
 //
 // A session has at most one parent edge. Agents (subagents, forked subagents,
@@ -16,6 +19,7 @@ export const PREFIX = {
   session: 'session:',
   edge: 'edge:',
   agent: 'agent:',
+  scan: 'scan:',
 }
 
 export function sessionKey(id) {
@@ -24,6 +28,10 @@ export function sessionKey(id) {
 
 export function edgeKey(childId) {
   return PREFIX.edge + childId
+}
+
+export function scanKey(sessionId) {
+  return PREFIX.scan + sessionId
 }
 
 export function agentKey(sessionId, agentId) {
@@ -36,6 +44,8 @@ export const GLYPH = {
   branch: '⑂',
   fork: '⇉',
   clear: '↻',
+  compact: '⤓',
+  derived: '⇠',
   agent: '◦',
   forkAgent: '⇢',
 }
@@ -195,4 +205,76 @@ export function shortId(id) {
 export function titleFrom(text, max = 48) {
   const line = String(text ?? '').split('\n')[0].trim()
   return line.length > max ? line.slice(0, max - 1) + '…' : line
+}
+
+// ---------------------------------------------------------------------------
+// Backfill from transcripts
+//
+// Claude Code writes a `derived-from` line into some session transcripts
+// (~/.claude/projects/<project>/<session-id>.jsonl). It isn't documented; the
+// shape below is from a real file:
+//
+//   { "type": "derived-from", "v": 1, "sessionId": "<this session>",
+//     "sessions": [ { "type": "claude_code_session", "id": "<parent>", "via": "fork" }, ... ] }
+//
+// We read it defensively: unknown versions, fields and `via` values are kept
+// or ignored, never fatal.
+
+// Which `via` wins when a record names the same parent more than once.
+// A fork or branch says more about where a session came from than a compaction.
+const VIA_RANK = { fork: 5, branch: 4, clear: 3, compact: 2 }
+
+// Map a `via` value to one of our edge kinds
+export function kindFromVia(via) {
+  if (via === 'fork' || via === 'branch' || via === 'clear' || via === 'compact') return via
+  return 'derived'
+}
+
+// Parse one transcript line; returns { child, parents: [{ id, via }] } or null
+export function parseDerivedFrom(line) {
+  if (typeof line !== 'string' || !line.includes('derived-from')) return null
+  let rec
+  try {
+    rec = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (!rec || rec.type !== 'derived-from' || !Array.isArray(rec.sessions)) return null
+  const parents = []
+  for (const s of rec.sessions) {
+    if (!s || typeof s.id !== 'string' || s.id === '') continue
+    // Only sessions; a future record might point at other things
+    if (s.type !== undefined && s.type !== 'claude_code_session') continue
+    parents.push({ id: s.id, via: typeof s.via === 'string' ? s.via : undefined })
+  }
+  return { child: typeof rec.sessionId === 'string' ? rec.sessionId : undefined, version: rec.v, parents }
+}
+
+// Read a whole transcript and return the parent edge it records, or null.
+// `fileSessionId` is the file's name without .jsonl, used when a record has no sessionId.
+// A file can hold several derived-from records; the last one wins.
+export function edgeFromTranscript(text, fileSessionId, at) {
+  let found = null
+  for (const line of String(text).split('\n')) {
+    const rec = parseDerivedFrom(line)
+    if (!rec || rec.parents.length === 0) continue
+    const child = rec.child ?? fileSessionId
+    // Pick the strongest link to a parent that isn't the session itself
+    let best = null
+    for (const p of rec.parents) {
+      if (p.id === child) continue
+      if (!best || (VIA_RANK[p.via] ?? 1) > (VIA_RANK[best.via] ?? 1)) best = p
+    }
+    if (best) found = { child, parent: best.id, kind: kindFromVia(best.via), at, source: 'transcript' }
+  }
+  return found
+}
+
+// Whether a backfilled edge may be stored over what's already there.
+// The mod's own edges (seen live) always win over ones read from transcripts.
+export function shouldStoreBackfill(existing, edge) {
+  if (!edge) return false
+  if (!existing) return true
+  if (existing.source !== 'transcript') return false
+  return existing.parent !== edge.parent || existing.kind !== edge.kind
 }
