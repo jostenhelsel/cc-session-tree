@@ -112,6 +112,8 @@ Each row shows the best name the mod knows, falling back to the first 8 characte
 3. **Generated title:** the transcript's `ai-title` line (`aiTitle` field), then an older `summary` line.
 4. **First prompt:** the first line of the first prompt a person typed, or the prompt given to `/fork`.
 
+How this compares with Claude Code's own order (sessions and Agent SDK docs, checked Dec 18): a name someone set wins (`claude -n`, `/rename`, Ctrl+R in the picker, a rename from claude.ai or the desktop app, a hook's `sessionTitle`), then the generated title, then the first prompt. `/rename` names also show on the prompt bar. An unnamed running session is listed as the folder name plus a two-character suffix (`my-app-3f`), which isn't in the transcript, so the mod can't show it. The one place the mod differs on purpose: it skips a custom title whose `custom-title.json` says `"by":"peer"` (copied onto the original by /resume) or `"carried"` (kept by /clear), where Claude Code still shows it.
+
 The transcript line types and field names are read from the Claude Code 2.1.351 program (`custom-title`/`customTitle`, `ai-title`/`aiTitle`); they aren't documented, so the parser skips anything it doesn't recognise. Transcripts are re-read each time the tree opens, but only files that changed since the last read, so after the first open that's usually just the current session's file. Since every transcript in the project now gets a name, `/tree all` lists every session in the folder, not just those with a known parent.
 
 The short-id view is a toggle, not a key to hold: a terminal tells a program when a key is pressed but not when it is let go, and Claude Code's `ui.key` event has no release either.
