@@ -38,7 +38,7 @@ claude --plugin-dir .       # start a session with the mod loaded
 In that session:
 
 1. Send a prompt or two (the first prompt names the session).
-2. Run `/branch try-something`, then `/tree`, or press Shift+Left (or Alt/Opt+Left) on an empty prompt. A pane opens with the two sessions linked.
+2. Run `/branch try-something`, then `/tree`. A pane opens with the two sessions linked.
 3. Ask Claude to use a subagent, or run `/subtask ...`, and watch it appear under the session.
 4. `/tree all` shows every tree in this folder. `/tree text` prints the tree into the transcript. `/tree rescan` reads every transcript in the project again for `derived-from` records.
 5. In the pane, move with Up/Down and press Enter on another session to switch to it, or on a running subagent to open its transcript.
@@ -46,7 +46,7 @@ In that session:
 
 Edits to `hooks/*.js` hot-reload while a `--plugin-dir` session is open. Claude Code also writes type declarations for your exact version into `.claude-plugin/types/` (ignored by git), which your editor can use for autocomplete.
 
-## Agent view, shortcut keys and switching
+## Agent view and switching
 
 What the Claude Code docs and type declarations (2.1.351) say, and what is still a guess:
 
@@ -54,7 +54,7 @@ What the Claude Code docs and type declarations (2.1.351) say, and what is still
 | :- | :- | :- |
 | Where are sessions stored? | `~/.claude/projects/<project>/<session-id>.jsonl`, one JSON object per line, where `<project>` is the working directory with non-alphanumerics turned into `-`. Kept 30 days by default (`cleanupPeriodDays`). Subagents' transcripts sit in a `subagents/` folder beside it. `$.session.info()` gives the current one's path. | Yes, docs. The docs also say the line format is internal and changes between versions. |
 | Do transcripts record a parent? | Some do, in an undocumented `derived-from` line (see below). The mod reads them to place sessions it never saw. | The record is real (found in a transcript, and its name is in the 2.1.351 binary). What it means is inferred. |
-| Can a mod bind Shift+Left or Alt/Opt+Left? | Yes, with a `ui.key` hook on the `Prompt`. Not calling `next` takes the key, and `$.ui.open` called before `next` counts as your own input, so the pane gets focus. | Yes, types. Whether a terminal reports Alt/Opt+Left as `meta+left` (some send Meta+B) is a guess to test. |
+| Can a mod bind a shortcut key? | Yes, with a `ui.key` hook on the `Prompt`. The mod had Shift+Left and Alt/Opt+Left on an empty prompt, but they were dropped (Dec 18) since `/tree` and `/tree all` are quick enough. | Yes, types. |
 | Can it change plain Left, the agent view shortcut? | Probably not reliably. `ui.key` isn't raised for some engine-handled keys, and the docs don't say whether `leftArrowOpensAgents` is one. You can turn that shortcut off in `/config` (`← opens agents`). | Guess. |
 | Can a mod replace or redraw agent view itself? | No render site for it. The closest is `AgentRow`, which redraws rows in the subagent panel under the prompt, not agent view's session list. | Yes, types (no such site in `RenderComponent`). |
 | Can a mod switch sessions? | Yes. `$.session.load({ id })` resumes a saved session of this project in this terminal, the same swap `/resume` does. It rejects during a turn, a dialog, or outside the terminal. `$.ui.view({ agentId })` shows a subagent's transcript, but only in answer to your own input, such as a press. | Yes, types. |

@@ -14,7 +14,7 @@
 //                            status and parentId) when drawing.
 //
 // Opening and moving around:
-//   - Shift+Left or Alt/Opt+Left on an empty prompt opens the pane (`ui.key`).
+//   - /tree opens the pane for this session's tree; /tree all shows every tree.
 //   - Pressing a session row switches to it with `$.session.load({ id })`, the
 //     same swap /resume does. Pressing a live subagent row opens its transcript
 //     with `$.ui.view({ agentId })`.
@@ -140,23 +140,10 @@ async function noteSession($, id, fields) {
   await $.store.set(sessionKey(id), { id, cwd, startedAt: Date.now(), ...held, ...fields })
 }
 
-// Open the pane. Called from a command or a key, both of which count as the
-// person's own input, so the pane can take keyboard focus.
+// Open the pane. Called from /tree, which counts as the person's own input,
+// so the pane can take keyboard focus.
 async function openPane($) {
   await $.ui.open({ id: PANE, title: 'Session tree', focus: true, closeOnEscape: true })
-}
-
-// Shift+Left or Alt/Opt+Left at the prompt: open the pane, but only when the
-// prompt is empty, so the keys still move the cursor while you type.
-async function openFromKey($, e, next) {
-  const box = await $.prompt.read()
-  if (box.text !== '') return next(e)
-  showAll = false
-  await openPane($)
-  // After the pane is open, so the key isn't held while files are read
-  backfillOnce($).then(() => $.ui.invalidate('ui.render'))
-  // No next: the key is ours and goes no further
-  return {}
 }
 
 // Switch this terminal to another saved session, as /resume would
@@ -298,11 +285,6 @@ export function register(on) {
     }
     return result
   }).catch(passOn)
-
-  // Shift+Left or Alt/Opt+Left on an empty prompt opens the tree. Terminals send
-  // Alt/Opt+Left in different ways (some as Meta+B), so both are guesses to test.
-  on('ui.key', { component: 'Prompt', key: 'left', shift: true }, openFromKey).catch(passOn)
-  on('ui.key', { component: 'Prompt', key: 'left', meta: true }, openFromKey).catch(passOn)
 
   // An agent finishing changes its status, so redraw
   on('turn.complete', async ($, e, next) => {
