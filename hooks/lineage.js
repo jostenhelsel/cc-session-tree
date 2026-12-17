@@ -81,17 +81,39 @@ export function indexRecords(entries) {
   const sessions = new Map()
   const parentOf = new Map() // child id -> edge
   const agents = new Map() // session id -> agent[]
+  const edges = []
   for (const { key, value } of entries) {
     if (value == null || typeof value !== 'object') continue
     if (key.startsWith(PREFIX.session)) sessions.set(value.id, value)
-    else if (key.startsWith(PREFIX.edge)) parentOf.set(value.child, value)
+    else if (key.startsWith(PREFIX.edge)) edges.push(value)
     else if (key.startsWith(PREFIX.agent)) {
       const list = agents.get(value.sessionId) ?? []
       list.push(value)
       agents.set(value.sessionId, list)
     }
   }
+  // Take the links the mod saw live first, then older links first, and drop any
+  // link that would close a loop (a session ending up its own ancestor), so a
+  // pair of links pointing opposite ways can't show the same sessions twice.
+  edges.sort((a, b) => (a.source === 'transcript') - (b.source === 'transcript') || (a.at ?? 0) - (b.at ?? 0))
+  for (const edge of edges) {
+    if (!edge.child || !edge.parent || edge.child === edge.parent || parentOf.has(edge.child)) continue
+    if (isAncestor(edge.child, edge.parent, parentOf)) continue
+    parentOf.set(edge.child, edge)
+  }
   return { sessions, parentOf, agents }
+}
+
+// Whether `id` is `of` or one of its ancestors
+function isAncestor(id, of, parentOf) {
+  const seen = new Set()
+  let at = of
+  while (at !== undefined && !seen.has(at)) {
+    if (at === id) return true
+    seen.add(at)
+    at = parentOf.get(at)?.parent
+  }
+  return false
 }
 
 // Walk up parent edges to the root. Guards against cycles.
@@ -318,7 +340,9 @@ function promptText(rec) {
 // The transcript format isn't documented, so this is best effort and tolerant:
 // custom-title and ai-title lines (the last of each wins), summary lines, and
 // the first prompt a person typed. Fields it can't find are left out.
-export function namesFromTranscript(text) {
+// A title line naming another session (copied in by /branch, say) is skipped
+// when `fileSessionId` is given.
+export function namesFromTranscript(text, fileSessionId) {
   const names = {}
   for (const line of String(text).split('\n')) {
     if (!line.startsWith('{')) continue
@@ -332,6 +356,8 @@ export function namesFromTranscript(text) {
       continue
     }
     if (!rec || typeof rec !== 'object') continue
+    const other = fileSessionId !== undefined && typeof rec.sessionId === 'string' && rec.sessionId !== fileSessionId
+    if (other && rec.type !== 'user') continue
     if (rec.type === 'custom-title' && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
       names.customTitle = rec.customTitle.trim()
     } else if (rec.type === 'ai-title' && typeof rec.aiTitle === 'string' && rec.aiTitle.trim()) {

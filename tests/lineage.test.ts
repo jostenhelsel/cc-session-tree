@@ -103,3 +103,21 @@ test('names are read from a transcript, the last title of each kind winning', ()
   })
   expect(namesFromTranscript('{"type":"user"}\n')).toEqual({})
 })
+
+test('a title line for another session is skipped', () => {
+  const text = '{"type":"custom-title","customTitle":"branch-1","sessionId":"other"}\n{"type":"ai-title","aiTitle":"Mine","sessionId":"me"}'
+  expect(namesFromTranscript(text, 'me')).toEqual({ aiTitle: 'Mine' })
+})
+
+test('two links pointing opposite ways show one tree, keeping the live link', () => {
+  const records = indexRecords([
+    { key: 'session:a', value: { id: 'a' } },
+    { key: 'session:b', value: { id: 'b' } },
+    { key: 'edge:b', value: { child: 'b', parent: 'a', kind: 'branch', at: 10 } },
+    { key: 'edge:a', value: { child: 'a', parent: 'b', kind: 'fork', at: 5, source: 'transcript' } },
+  ])
+  expect(records.parentOf.get('b')?.parent).toBe('a')
+  expect(records.parentOf.has('a')).toBe(false)
+  expect(rootOf('b', records.parentOf)).toBe('a')
+  expect(rootOf('a', records.parentOf)).toBe('a')
+})

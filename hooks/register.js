@@ -99,7 +99,7 @@ async function backfill($, force) {
     const seen = await $.store.get(scanKey(id))
     if (!force && seen && seen.v === SCAN_VERSION && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
     const text = await $.fs.read(dir + '/' + entry.name)
-    const names = namesFromTranscript(text)
+    const names = namesFromTranscript(text, id)
     // Names read from the file replace older ones, but never the mod's own
     // /branch name or a /rename it saw live after the file was written
     const held = await $.store.get(sessionKey(id))
