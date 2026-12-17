@@ -192,3 +192,33 @@ test('the pane buttons hide lone sessions and swap names for ids', async ($, on)
   await ui.press({ key: 'toggle:ids' })
   expect((await $.command.run({ command: 'tree', args: 'text' })).text).toBe('● Main\n└─ ⑂ Side quest  ← you are here')
 })
+
+test('a transcript over the 4 MiB read limit is read in chunks', async ($, on) => {
+  const saved = new Map<string, unknown>()
+  const dir = '/home/me/.claude/projects/-work'
+  stubSession(on, saved, { id: 'big' }, dir + '/big.jsonl')
+  const MiB = 1024 * 1024
+  const head = '{"type":"user","message":{"role":"user","content":"Huge session"}}\n'
+  const pad = '{"type":"assistant"}\n'.padStart(MiB, ' ')
+  const tail = '{"type":"derived-from","v":1,"sessionId":"big","sessions":[{"type":"claude_code_session","id":"small","via":"branch"}]}\n'
+  const file = head + pad.repeat(5) + tail
+  const reads: string[] = []
+  on('fs.list', () => ({
+    value: [
+      { name: 'big.jsonl', kind: 'file', size: file.length, mtimeMs: 2 },
+      { name: 'small.jsonl', kind: 'file', size: 60, mtimeMs: 1 },
+    ],
+  }))
+  on('fs.read', ($, e) => {
+    if (e.path.endsWith('/small.jsonl')) return { value: '{"type":"ai-title","aiTitle":"Small one","sessionId":"small"}\n' }
+    // The mod must ask for ranges; a whole read of this file would be refused
+    reads.push(e.offset === undefined ? 'whole' : 'range')
+    return { value: file.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? file.length)) }
+  })
+
+  const answer = await $.command.run({ command: 'tree', args: 'rescan' })
+  expect(answer.text).toContain('1 parent link')
+  expect(saved.get('edge:big')).toMatchObject({ parent: 'small', kind: 'branch' })
+  expect(saved.get('session:big')).toMatchObject({ prompt: 'Huge session' })
+  expect(reads).toEqual(['range', 'range'])
+})

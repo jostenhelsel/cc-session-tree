@@ -41,6 +41,8 @@ import {
   parseTitleFile,
   titleFrom,
   isOrphan,
+  TRANSCRIPT_CHUNK,
+  linesWorthKeeping,
 } from './lineage.js'
 
 const PANE = 'session-tree'
@@ -97,6 +99,26 @@ async function buildRows($, { ids = showIds } = {}) {
 // every session its name. Only files that changed since the last scan are read
 // again; SCAN_VERSION makes older scans count as unread.
 const SCAN_VERSION = 5
+
+// Read a transcript of any size: whole when it fits in one read, otherwise in
+// chunks, keeping only what the mod needs (see linesWorthKeeping).
+async function readTranscript($, path, size) {
+  if (size <= TRANSCRIPT_CHUNK) return $.fs.read(path)
+  const parts = []
+  let carry = ''
+  for (let offset = 0; offset < size; offset += TRANSCRIPT_CHUNK) {
+    const chunk = carry + (await $.fs.read(path, { offset, length: TRANSCRIPT_CHUNK }))
+    const cut = chunk.lastIndexOf('\n')
+    const whole = cut === -1 ? '' : chunk.slice(0, cut)
+    carry = cut === -1 ? chunk : chunk.slice(cut + 1)
+    // One line longer than two chunks is a big tool result, never a line we read
+    if (carry.length > 2 * TRANSCRIPT_CHUNK) carry = ''
+    parts.push(offset === 0 ? whole : linesWorthKeeping(whole))
+  }
+  if (carry) parts.push(linesWorthKeeping(carry))
+  return parts.join('\n')
+}
+
 async function backfill($, force) {
   const info = await $.session.info()
   if (!info.transcriptPath) return 0
@@ -110,37 +132,46 @@ async function backfill($, force) {
     const id = entry.name.slice(0, -'.jsonl'.length)
     const seen = await $.store.get(scanKey(id))
     if (!force && seen && seen.v === SCAN_VERSION && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
-    const text = await $.fs.read(dir + '/' + entry.name)
-    // Claude Code keeps who set a session's title beside its transcript
-    let titleFile = null
-    if (folders.has(id) && text.includes('custom-title')) {
+    try {
+      const text = await readTranscript($, dir + '/' + entry.name, entry.size)
+      // Claude Code keeps who set a session's title beside its transcript
+      let titleFile = null
+      if (folders.has(id) && text.includes('custom-title')) {
+        try {
+          titleFile = parseTitleFile(await $.fs.read(dir + '/' + id + '/custom-title.json'))
+        } catch {
+          // No title file: the transcript alone decides
+        }
+      }
+      const names = namesFromTranscript(text, id, titleFile)
+      // Names read from the file replace older ones. The custom title is always
+      // the file's (or none), so one an earlier scan took wrongly is dropped; a
+      // /rename the mod saw live is kept separately, as renamedTo.
+      const held = await $.store.get(sessionKey(id))
+      await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, customTitle: names.customTitle })
+      const edge = edgeFromTranscript(text, id, entry.mtimeMs)
+      const stored = await $.store.get(edgeKey(id))
+      // A link an earlier scan read wrongly, which this file no longer gives
+      if (!edge && stored?.source === 'transcript') {
+        await $.store.delete(edgeKey(id))
+        added += 1
+      }
+      if (edge && shouldStoreBackfill(stored, edge)) {
+        await $.store.set(edgeKey(edge.child), edge)
+        for (const sid of [edge.child, edge.parent]) {
+          if (!(await $.store.get(sessionKey(sid)))) await $.store.set(sessionKey(sid), { id: sid, cwd })
+        }
+        added += 1
+      }
+      await $.store.set(scanKey(id), { mtimeMs: entry.mtimeMs, size: entry.size, v: SCAN_VERSION })
+    } catch (err) {
+      // One unreadable file shouldn't stop the rest; it's tried again next time
       try {
-        titleFile = parseTitleFile(await $.fs.read(dir + '/' + id + '/custom-title.json'))
+        $.ui.log('session-tree: could not read ' + entry.name + ': ' + String(err?.message ?? err), { to: 'debug' })
       } catch {
-        // No title file: the transcript alone decides
+        // Nowhere to log
       }
     }
-    const names = namesFromTranscript(text, id, titleFile)
-    // Names read from the file replace older ones. The custom title is always
-    // the file's (or none), so one an earlier scan took wrongly is dropped; a
-    // /rename the mod saw live is kept separately, as renamedTo.
-    const held = await $.store.get(sessionKey(id))
-    await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, customTitle: names.customTitle })
-    const edge = edgeFromTranscript(text, id, entry.mtimeMs)
-    const stored = await $.store.get(edgeKey(id))
-    // A link an earlier scan read wrongly, which this file no longer gives
-    if (!edge && stored?.source === 'transcript') {
-      await $.store.delete(edgeKey(id))
-      added += 1
-    }
-    if (edge && shouldStoreBackfill(stored, edge)) {
-      await $.store.set(edgeKey(edge.child), edge)
-      for (const sid of [edge.child, edge.parent]) {
-        if (!(await $.store.get(sessionKey(sid)))) await $.store.set(sessionKey(sid), { id: sid, cwd })
-      }
-      added += 1
-    }
-    await $.store.set(scanKey(id), { mtimeMs: entry.mtimeMs, size: entry.size, v: SCAN_VERSION })
   }
   return added
 }

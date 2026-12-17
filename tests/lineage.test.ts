@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -193,4 +193,14 @@ test('/clear gives no parent, /compact does even after a /resume, and a carried 
   expect(edgeFromTranscript(df('s', ['root', 'branch'], ['root', 'resume']), 's', 0)).toBe(null)
   const text = cleared + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"clr"}\n'
   expect(namesFromTranscript(text, 'clr', parseTitleFile('{"customTitle":"branch-1","by":"carried"}')).customTitle).toBe(undefined)
+})
+
+test('a large transcript keeps only the lines the mod reads after its first chunk', () => {
+  const text = [
+    '{"type":"assistant","message":{"content":"long"}}',
+    '{"type":"derived-from","v":1,"sessionId":"s","sessions":[]}',
+    '{"type":"ai-title","aiTitle":"T","sessionId":"s"}',
+    '{"type":"user","message":{"content":"<command-name>/rename</command-name>"}}',
+  ].join('\n')
+  expect(linesWorthKeeping(text).split('\n').length).toBe(3)
 })

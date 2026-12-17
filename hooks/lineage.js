@@ -320,6 +320,19 @@ export function edgeFromTranscript(text, fileSessionId, at) {
   return null
 }
 
+// $.fs.read gives at most 4 MiB at a time, so a larger transcript is read in
+// chunks of this size. The first chunk is kept whole (it holds the first
+// prompt); later ones keep only the lines this mod reads, so a long session
+// never sits in memory whole.
+export const TRANSCRIPT_CHUNK = 4 * 1024 * 1024
+
+export function linesWorthKeeping(text) {
+  return String(text)
+    .split('\n')
+    .filter((l) => l.includes('"derived-from"') || l.includes('-title"') || l.includes('"summary"') || l.includes('/rename</command-name>'))
+    .join('\n')
+}
+
 // Whether a backfilled edge may be stored over what's already there.
 // The mod's own edges (seen live) always win over ones read from transcripts.
 export function shouldStoreBackfill(existing, edge) {
