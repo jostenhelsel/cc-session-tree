@@ -1,5 +1,6 @@
 // Hook tests: fire the events Claude Code would, with $.store and the session stubbed.
 import { expect, test } from 'claude-code/testing'
+import { recordSwap } from '../hooks/register.js'
 
 const PANE = {
   plugin: 'session-tree',
@@ -17,7 +18,7 @@ const PANE = {
 } as const
 
 // Stubs every test needs: a Map-backed store, a session id we control, no live agents
-function stubSession(on, saved: Map<string, unknown>, session: { id: string }, transcriptPath = '') {
+function stubSession(on, saved: Map<string, unknown>, session: { id: string; toasts?: string[] }, transcriptPath = '') {
   on('store.get', ($, e) => ({ value: saved.get(e.key) }))
   on('store.set', ($, e) => {
     saved.set(e.key, e.value)
@@ -31,30 +32,33 @@ function stubSession(on, saved: Map<string, unknown>, session: { id: string }, t
   on('session.surfaces', () => ({ value: [] }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', ($, e) => {
+    session.toasts?.push(e.text)
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   on('session.start', () => ({ cwd: '/work' }))
 }
 
+// Only core can answer session.load with a new id (a test's hook may only skip),
+// so this checks what the mod's session.load hook does after core's swap.
 test('/branch records the new session as a child of the old one', async ($, on) => {
   const saved = new Map<string, unknown>()
-  const session = { id: 'parent-id' }
-  stubSession(on, saved, session)
-  // Claude Code's own /branch prints nothing we need
-  on('command.run', () => ({ text: '' }))
-  // The swap: Claude Code binds the new session and answers its id.
-  // A call on $ is answered with { value }, as for the store above.
-  on('session.load', () => {
-    session.id = 'child-id'
-    return { value: { id: 'child-id' } }
-  })
+  stubSession(on, saved, { id: 'parent-id' })
 
-  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
-  await $.command.run({ command: 'branch', args: 'try-streaming' })
-  await $.session.load({})
+  await recordSwap($, { parent: 'parent-id', child: 'child-id', command: 'branch', args: 'try-streaming', input: {} })
 
   expect(saved.get('edge:child-id')).toMatchObject({ child: 'child-id', parent: 'parent-id', kind: 'branch' })
   expect(saved.get('session:child-id')).toMatchObject({ title: 'try-streaming' })
+})
+
+test('/resume of a saved session adds no link', async ($, on) => {
+  const saved = new Map<string, unknown>()
+  stubSession(on, saved, { id: 'parent-id' })
+
+  await recordSwap($, { parent: 'parent-id', child: 'other-id', command: 'resume', args: '', input: { id: 'other-id' } })
+
+  expect(saved.has('edge:other-id')).toBe(false)
 })
 
 test('/tree prints the tree as text where nothing draws', async ($, on) => {
@@ -84,20 +88,20 @@ test('pressing another session in the pane switches to it', async ($, on) => {
     ['session:c', { id: 'c', title: 'Side quest', cwd: '/work' }],
     ['edge:c', { child: 'c', parent: 'p', kind: 'branch', at: 1 }],
   ])
-  const session = { id: 'c' }
-  stubSession(on, saved, session)
+  const toasts: string[] = []
+  stubSession(on, saved, { id: 'c', toasts })
   const loaded: string[] = []
-  // Claude Code's own swap: bind the session asked for
+  // Stand in for core: note the id asked for, then refuse, since a test may only skip
   on('session.load', ($, e) => {
     loaded.push(e.id)
-    session.id = e.id
-    return { value: { id: e.id } }
+    return { skip: 'test stand-in' }
   })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'session:p' })
   // The press starts the switch without waiting on it, so let it finish
   await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(toasts).toEqual(['Session tree: test stand-in'])
   expect(loaded).toEqual(['p'])
 })
 

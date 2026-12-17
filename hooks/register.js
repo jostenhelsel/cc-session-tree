@@ -153,6 +153,18 @@ async function openFromKey($, e, next) {
 }
 
 // Switch this terminal to another saved session, as /resume would
+// After core swapped conversations: link the new session to the old one when the
+// swap was a /branch or /clear. Exported so a test can check it, since only core
+// can answer session.load with a new id.
+export async function recordSwap($, { parent, child, command, args, input }) {
+  const kind = classifySwap({ command, hadExplicitId: input.id !== undefined, hadMessages: input.messages !== undefined })
+  if (!kind) return
+  await $.store.set(edgeKey(child), { child, parent, kind, at: Date.now() })
+  const title = kind === 'branch' && args.trim() ? titleFrom(args) : undefined
+  await noteSession($, child, title ? { title } : {})
+  $.ui.invalidate('ui.render')
+}
+
 async function switchTo($, id) {
   try {
     const result = await $.session.load({ id })
@@ -246,14 +258,7 @@ export function register(on) {
     const result = await next(e)
     if (!result?.id || result.id === parent) return result
 
-    const kind = classifySwap({ command, hadExplicitId: e.id !== undefined, hadMessages: e.messages !== undefined })
-    if (kind) {
-      const child = result.id
-      await $.store.set(edgeKey(child), { child, parent, kind, at: Date.now() })
-      const title = kind === 'branch' && args.trim() ? titleFrom(args) : undefined
-      await noteSession($, child, title ? { title } : {})
-      $.ui.invalidate('ui.render')
-    }
+    await recordSwap($, { parent, child: result.id, command, args, input: e })
     return result
   }).catch(passOn)
 
