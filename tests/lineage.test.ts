@@ -26,7 +26,7 @@ test('nests branches, forks and agents under the right parents', () => {
       '├─ ⑂ try-streaming  ← you are here',
       '│  └─ ◦ Find callers',
       '│     └─ ⇢ Try fix B',
-      '└─ ⇉ ccc',
+      '└─ ⑂ ccc',
     ].join('\n'),
   )
 })
@@ -217,10 +217,10 @@ test('a chain of /compacts folds into one node that switches to the newest sessi
   const tree = buildTree('root', records, { currentId: 'r2' })
   expect(tree.id).toBe('r3')
   expect(formatText(flatten(tree))).toBe(
-    ['● Root work  ⤓2  ← you are here', '├─ ⑂ my branch  ⤓1', '└─ ⇉ fork prompt'].join('\n'),
+    ['● Root work  ⤓2  ← you are here', '├─ ⑂ my branch  ⤓1', '└─ ⑂ fork prompt'].join('\n'),
   )
   expect(formatText(flatten(buildTree('root', records, { ids: true })))).toBe(
-    ['● r3  ⤓2', '├─ ⑂ br2  ⤓1', '└─ ⇉ fk'].join('\n'),
+    ['● r3  ⤓2', '├─ ⑂ br2  ⤓1', '└─ ⑂ fk'].join('\n'),
   )
   expect(isOrphan(buildTree('br', records, {}))).toBe(true)
 })

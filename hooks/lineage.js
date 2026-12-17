@@ -44,7 +44,7 @@ export function agentKey(sessionId, agentId) {
 export const GLYPH = {
   root: '●',
   branch: '⑂',
-  fork: '⇉',
+  fork: '⑂', // same as branch: both copy the parent's whole context
   clear: '↻',
   compact: '⤓',
   derived: '⇠',
