@@ -98,7 +98,7 @@ async function buildRows($, { ids = showIds } = {}) {
 // the mod was installed (or from the shell) their parent, and title lines give
 // every session its name. Only files that changed since the last scan are read
 // again; SCAN_VERSION makes older scans count as unread.
-const SCAN_VERSION = 5
+const SCAN_VERSION = 6
 
 // Read a transcript of any size: whole when it fits in one read, otherwise in
 // chunks, keeping only what the mod needs (see linesWorthKeeping).

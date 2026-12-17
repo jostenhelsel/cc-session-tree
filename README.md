@@ -40,7 +40,7 @@ When something fails, the mod carries on and writes the reason to Claude Code's 
 
 ## Caveat: it reads transcripts
 
-Claude Code has no supported way to ask which session another came from. The mod records `/branch` and `/fork` as they happen through the mods API, but for everything else (sessions made before it was installed, `/compact`, names) it parses the session transcript files in `~/.claude/projects/`, including an undocumented `derived-from` line and `custom-title.json`. That format is internal and can change in any Claude Code release, so links or names may break after an update.
+Claude Code has no supported way to ask which session another came from. The mod records `/branch` and `/fork` as they happen through the mods API, but for everything else (sessions made before it was installed, `/compact`, names) it parses the session transcript files in `~/.claude/projects/`, including undocumented `derived-from` and `forkedFrom` lines and `custom-title.json`. [docs/NOTES.md](docs/NOTES.md#how-the-tree-is-built-which-signal-wins) lists which signal wins when they disagree. That format is internal and can change in any Claude Code release, so links or names may break after an update.
 
 The goal is to move to a supported inheritance interface if Claude Code ever offers one, and drop the transcript parsing. What the mod currently reads and why is in [docs/NOTES.md](docs/NOTES.md).
 

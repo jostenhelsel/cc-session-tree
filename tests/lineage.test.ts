@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -223,4 +223,16 @@ test('a chain of /compacts folds into one node that switches to the newest sessi
     ['● r3  ⤓2', '├─ ⑂ br2  ⤓1', '└─ ⑂ fk'].join('\n'),
   )
   expect(isOrphan(buildTree('br', records, {}))).toBe(true)
+})
+
+test('with no derived-from record, the last forkedFrom gives a /branch parent', () => {
+  const copied = (from) => JSON.stringify({ type: 'user', sessionId: 'kid', forkedFrom: { sessionId: from, messageUuid: 'm' } })
+  const text = [copied('grand'), copied('par'), '{"type":"user","sessionId":"kid"}'].join('\n')
+  expect(edgeFromTranscript(text, 'kid', 7)).toMatchObject({ child: 'kid', parent: 'par', kind: 'branch', signal: 'forkedFrom' })
+  // A derived-from record that says "no parent" (here /clear) is final
+  const cleared = '{"type":"derived-from","v":1,"sessionId":"kid","sessions":[{"type":"claude_code_session","id":"par","via":"clear"}]}\n' + text
+  expect(edgeFromTranscript(cleared, 'kid', 7)).toBe(null)
+  // A large transcript's later chunks keep one forkedFrom, alone
+  expect(lastForkedFrom(linesWorthKeeping(text))).toBe('par')
+  expect(linesWorthKeeping(text).split('\n')).toEqual(['{"forkedFrom":{"sessionId":"par"}}'])
 })

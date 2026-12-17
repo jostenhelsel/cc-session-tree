@@ -336,6 +336,12 @@ export function parseDerivedFrom(line) {
 // Read a whole transcript and return the parent edge it records, or null.
 // `fileSessionId` is the file's name without .jsonl, used when a record has no
 // sessionId. Only the file's first derived-from record counts (see above).
+//
+// When the file has no derived-from record of its own (Claude Code may not
+// write one; see docs/NOTES.md), the fallback is `forkedFrom`, which /branch
+// stamps on every entry it copies (seen Dec 18). The last one in the file was
+// copied from the nearest parent. A derived-from record that says "no parent"
+// (/clear, /resume) is final, so the fallback never brings /clear back.
 export function edgeFromTranscript(text, fileSessionId, at) {
   for (const line of String(text).split('\n')) {
     const rec = parseDerivedFrom(line)
@@ -350,7 +356,17 @@ export function edgeFromTranscript(text, fileSessionId, at) {
     if (NOT_A_PARENT.has(first.via)) return null
     return { child, parent: first.id, kind: kindFromVia(first.via), at, source: 'transcript' }
   }
-  return null
+  const parent = lastForkedFrom(text, fileSessionId)
+  return parent ? { child: fileSessionId, parent, kind: 'branch', at, source: 'transcript', signal: 'forkedFrom' } : null
+}
+
+const FORKED_FROM = /"forkedFrom"\s*:\s*\{[^}]*?"sessionId"\s*:\s*"([^"]+)"/g
+
+// The session id in the last `forkedFrom` in `text` that isn't the file's own
+export function lastForkedFrom(text, fileSessionId) {
+  let found
+  for (const m of String(text).matchAll(FORKED_FROM)) if (m[1] !== fileSessionId) found = m[1]
+  return found
 }
 
 // $.fs.read gives at most 4 MiB at a time, so a larger transcript is read in
@@ -360,10 +376,13 @@ export function edgeFromTranscript(text, fileSessionId, at) {
 export const TRANSCRIPT_CHUNK = 4 * 1024 * 1024
 
 export function linesWorthKeeping(text) {
-  return String(text)
+  const kept = String(text)
     .split('\n')
     .filter((l) => l.includes('"derived-from"') || l.includes('-title"') || l.includes('"summary"') || l.includes('/rename</command-name>'))
-    .join('\n')
+  // Every copied entry carries forkedFrom; keep only the chunk's last one, alone
+  const forked = lastForkedFrom(text)
+  if (forked) kept.push(JSON.stringify({ forkedFrom: { sessionId: forked } }))
+  return kept.join('\n')
 }
 
 // Whether a backfilled edge may be stored over what's already there.

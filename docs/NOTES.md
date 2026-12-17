@@ -12,6 +12,32 @@ claude --plugin-dir .       # a session with the mod loaded; hooks/*.js hot-relo
 
 Claude Code writes type declarations for your exact version into `.claude-plugin/types/` (ignored by git), which your editor can use for autocomplete. Built against Claude Code 2.1.351.
 
+## How the tree is built: which signal wins
+
+Several signals say where a session came from. For each session the mod takes the first one below that answers, and a deliberate "no parent" stops the search.
+
+**A session's parent**
+
+1. **Seen live.** The mod watched the /branch or /fork happen (`command.run`, then `session.load` or /fork's confirmation line). Stored as `edge:<child>` with no `source`, and never replaced by anything read from disk.
+2. **The session's own `derived-from` record**, the first one in its transcript whose `sessionId` is the file's. Its first entry decides: `branch` → /branch, `background` → /fork, `compact` → /compact. `clear`, `resume` and `fork` mean no parent, and so does a record that already lists a `resume` (unless its first entry is `compact`). This "no" is final: the fallbacks below aren't tried. Claude Code may not write the record at all (see "Other lineage signals").
+3. **`forkedFrom` on copied entries**, only when the file has no `derived-from` record of its own. /branch stamps it on every entry it copies; the mod takes the last one in the file, which was copied from the nearest parent, and treats it as /branch. Read since SCAN_VERSION 6 (Dec 18).
+4. **Nothing.** The session is a root.
+
+After that, `indexRecords` drops any link that would make a loop, and ignores /clear links stored by older versions.
+
+**How it's drawn**
+
+- A chain of /compact links folds into one node: the glyph of where the chain started, a `⤓n` count, and Enter resumes the newest session.
+- /branch and /fork both show ⑂; the stored `kind` still tells them apart.
+
+**Agents**
+
+Only seen live, through `agent.spawn`. ⇢ when the agent is a fork (`subagentType === 'fork'`, which covers `/subtask`), ◦ otherwise. Nothing is read from disk yet (`fork-context-ref` would allow it).
+
+**Names** follow the order in "Session names" below.
+
+**Not used yet:** `continued-in`, `agent-name`, `fork-context-ref`, workflow journals. See "Other lineage signals".
+
 ## Agent view and switching
 
 What the Claude Code docs and type declarations (2.1.351) say, and what is still a guess:
@@ -70,7 +96,7 @@ A session made by /clear writes its first record differently (seen Dec 18): its 
 Third-party trackers that diff Claude Code's bundle or document its transcript format (Core Directive changelogs, Clawdipedia's transcript-format page, Harness Notes) report more than the mod uses. What Josten's Dec 17 test transcripts confirm is marked **seen**; the rest is unverified.
 
 - **`derived-from` may be gated.** Clawdipedia says it's written only when a feature flag and an org policy (`allow_data_flow`) allow it; Core Directive dates it to 2.1.323. If so, sessions with no record may be expected, not a mod bug.
-- **`forkedFrom: {sessionId, messageUuid}`** on copied entries. **Seen** on every copied entry of the /branch session, pointing at its parent; not seen on the two /fork sessions. A possible fallback parent for /branch when `derived-from` is missing. Unchecked whether /clear or /compact copies carry it, so it isn't used (it could turn /clear back into a link).
+- **`forkedFrom: {sessionId, messageUuid}`** on copied entries. **Seen** on every copied entry of the /branch session, pointing at its parent; not seen on the two /fork sessions. Used as the fallback parent (step 3 above). Unchecked whether /clear or /compact copies carry it; that only matters where no `derived-from` record exists, since a record's "no parent" is final.
 - **`continued-in: {continuedInSessionId}`.** **Seen** once, in the /branch session, pointing at a session that wasn't in the test set. Which command writes it is unknown.
 - **`agent-name: {agentName}`.** **Seen**: the name agent view shows. It is not a better name source: the original session also carried `branch-1` after /resume, the same bleed `custom-title` has (issue #80906).
 - **`fork-context-ref: {agentId, parentSessionId, parentLastUuid, contextLength}`**: a forked agent's pointer to its parent (Clawdipedia). Not seen yet; would let `/subtask` runs be backfilled from disk.
@@ -110,7 +136,7 @@ Records live in `$.store`, which every local session that loads the mod shares (
 
 1. **`/fork` ids.** Parsing the session id from `/fork`'s output text is fragile. Is there a structured field for it, or does the new session's `classic.SessionStart` (`source: 'fork'`) carry anything that points back to its parent?
 2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
-3. **Sessions made without the mod.** Now backfilled from `derived-from` records, which aren't documented and may change. Sessions with no such record still have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder. `$.fs.read` refuses anything over 4 MiB in one call, so larger transcripts are read in 4 MiB ranges, keeping the first range whole and only derived-from, title, summary and /rename lines after it (Dec 18, after a real 4 MiB+ transcript stopped the scan). The record doesn't reliably sit near the top: after a /branch it follows the copied conversation. Session names now come from the same read (see "Session names").
+3. **Sessions made without the mod.** Now backfilled from `derived-from` records, then `forkedFrom` (see "How the tree is built"); neither is documented and both may change. Sessions with neither have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder. `$.fs.read` refuses anything over 4 MiB in one call, so larger transcripts are read in 4 MiB ranges, keeping the first range whole and only derived-from, title, summary and /rename lines (plus one forkedFrom per range) after it (Dec 18, after a real 4 MiB+ transcript stopped the scan). The record doesn't reliably sit near the top: after a /branch it follows the copied conversation. Session names now come from the same read (see "Session names").
 4. **Are subtasks fully trackable?** The commands page says `/subtask <task>` spawns a forked subagent (so ⇢), and `/fork` does too when agent view is off. `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
 5. **`/clear` and the live hooks.** Settled Dec 18: `/clear` isn't lineage. Still open: in a Dec 18 test the mod didn't record a `/clear` live, so Claude Code may not tell mods about `/clear` (or `/compact`) through `command.run`. Transcripts cover `/compact` either way.
 6. **Navigation.** Rows are now buttons that switch with `$.session.load({ id })`. Should Enter ask first, and what should happen for a `/fork` session that's still running in the background?
