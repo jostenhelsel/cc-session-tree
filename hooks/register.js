@@ -214,9 +214,16 @@ function toggleIds($) {
   $.ui.invalidate('ui.render')
 }
 
-// If one of our observers fails, let the event go on as if we weren't here.
+// If one of our hooks fails, let the event go on as if we weren't here, and
+// write why to Claude Code's debug log (claude --debug, or --debug-file <path>).
 // next(e) after a call returns what it already returned.
-function passOn($, e, next) {
+async function passOn($, e, next, hook) {
+  try {
+    const why = next.error?.message ?? next.error?.kind ?? 'unknown error'
+    await $.ui.log('session-tree: ' + hook + ' hook failed: ' + why, { to: 'debug' })
+  } catch {
+    // Logging must never stop the event
+  }
   return next(e)
 }
 
@@ -239,7 +246,7 @@ export function register(on) {
       await noteSession($, id, { prompt: titleFrom(e.text) })
     }
     return next(e)
-  }).catch(passOn)
+  }).catch(($, e, next) => passOn($, e, next, 'prompt.submit'))
 
   // Watch every slash command; act on /tree, remember the rest for session.load
   on('command.run', async ($, e, next) => {
@@ -290,7 +297,7 @@ export function register(on) {
     lastCommand = e.command
     lastCommandArgs = e.args
     return next(e)
-  }).catch(passOn)
+  }).catch(($, e, next) => passOn($, e, next, 'command.run'))
 
   // Fires when this process swaps conversations: /branch, /clear, /resume, /rewind
   on('session.load', async ($, e, next) => {
@@ -304,7 +311,7 @@ export function register(on) {
 
     await recordSwap($, { parent, child: result.id, command, args, input: e })
     return result
-  }).catch(passOn)
+  }).catch(($, e, next) => passOn($, e, next, 'session.load'))
 
   // Remember every subagent, forked subagent and /subtask, under this session
   on('agent.spawn', async ($, e, next) => {
@@ -323,7 +330,7 @@ export function register(on) {
       $.ui.invalidate('ui.render')
     }
     return result
-  }).catch(passOn)
+  }).catch(($, e, next) => passOn($, e, next, 'agent.spawn'))
 
   // An agent finishing changes its status, so redraw
   on('turn.complete', async ($, e, next) => {
@@ -345,7 +352,7 @@ export function register(on) {
       return {}
     }
     return next(e)
-  }).catch(passOn)
+  }).catch(($, e, next) => passOn($, e, next, 'ui.key'))
 
   // Draw the pane. Other sessions and live subagents are buttons: Up/Down to
   // move, Enter to switch. The current session is plain bold text.
