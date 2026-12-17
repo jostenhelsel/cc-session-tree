@@ -40,6 +40,7 @@ import {
   namesFromTranscript,
   parseTitleFile,
   titleFrom,
+  isOrphan,
 } from './lineage.js'
 
 const PANE = 'session-tree'
@@ -51,6 +52,9 @@ let lastCommand = null
 let lastCommandArgs = ''
 // Whether /tree should show every root in this folder, not just the current tree
 let showAll = false
+// Pane toggles: hide trees that are a lone session, and show short ids in place of names
+let hideOrphans = false
+let showIds = false
 
 // Read every record this mod has stored
 async function loadRecords($) {
@@ -64,7 +68,7 @@ async function loadRecords($) {
 }
 
 // Build the display rows for the current session's tree (or every tree in this folder)
-async function buildRows($) {
+async function buildRows($, { ids = showIds } = {}) {
   const records = await loadRecords($)
   const currentId = await $.session.id()
   const live = await $.agent.list()
@@ -79,7 +83,12 @@ async function buildRows($) {
     roots = [...all]
   }
   const rows = []
-  for (const root of roots) rows.push(...flatten(buildTree(root, records, { currentId, live })))
+  for (const root of roots) {
+    const tree = buildTree(root, records, { currentId, live, ids })
+    // The current session's tree always shows, even when it is a lone session
+    if (hideOrphans && root !== roots[0] && isOrphan(tree)) continue
+    rows.push(...flatten(tree))
+  }
   return rows
 }
 
@@ -194,6 +203,17 @@ async function viewAgent($, agentId) {
   if (shown.deny) $.ui.toast('Session tree: ' + shown.deny)
 }
 
+// Pane toggles
+function toggleOrphans($) {
+  hideOrphans = !hideOrphans
+  $.ui.invalidate('ui.render')
+}
+
+function toggleIds($) {
+  showIds = !showIds
+  $.ui.invalidate('ui.render')
+}
+
 // If one of our observers fails, let the event go on as if we weren't here.
 // next(e) after a call returns what it already returned.
 function passOn($, e, next) {
@@ -235,7 +255,7 @@ export function register(on) {
       showAll = words.includes('all')
       const surfaces = await $.session.surfaces()
       if (args.split(/\s+/).includes('text') || surfaces.length === 0) {
-        return { text: formatText(await buildRows($)) }
+        return { text: formatText(await buildRows($, { ids: showIds || words.includes('ids') })) }
       }
       await openPane($)
       return {}
@@ -311,6 +331,22 @@ export function register(on) {
     return next(e)
   })
 
+  // Letter keys in the pane: o hides or shows lone sessions, i swaps names
+  // for short ids. A terminal reports presses but not releases, so these are
+  // toggles rather than keys to hold.
+  on('ui.key', { component: 'Pane' }, async ($, e, next) => {
+    if (e.requestId !== PANE || e.ctrl || e.meta) return next(e)
+    if (e.key === 'o') {
+      toggleOrphans($)
+      return {}
+    }
+    if (e.key === 'i') {
+      toggleIds($)
+      return {}
+    }
+    return next(e)
+  }).catch(passOn)
+
   // Draw the pane. Other sessions and live subagents are buttons: Up/Down to
   // move, Enter to switch. The current session is plain bold text.
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
@@ -339,6 +375,24 @@ export function register(on) {
           })
         }),
         Text({ children: [' '] }),
+        Box({
+          flexDirection: 'row',
+          children: [
+            Button({
+              key: 'toggle:orphans',
+              label: '[o] ' + (hideOrphans ? 'show lone sessions' : 'hide lone sessions'),
+              plain: true,
+              onPress: () => toggleOrphans($),
+            }),
+            Text({ children: ['  '] }),
+            Button({
+              key: 'toggle:ids',
+              label: '[i] ' + (showIds ? 'show names' : 'show ids'),
+              plain: true,
+              onPress: () => toggleIds($),
+            }),
+          ],
+        }),
         Text({
           dimColor: true,
           children: [(showAll ? 'All trees in this folder' : 'This tree · /tree all for every tree') + ' · Enter switches · Esc closes'],

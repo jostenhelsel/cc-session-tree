@@ -129,7 +129,7 @@ export function rootOf(id, parentOf) {
 
 // Build the tree of nodes under one root session.
 // `live` is $.agent.list() for the current session, used to show live status.
-export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, live = [] } = {}) {
+export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, live = [], ids = false } = {}) {
   const childrenOf = new Map()
   for (const edge of parentOf.values()) {
     const list = childrenOf.get(edge.parent) ?? []
@@ -151,7 +151,7 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
       type: 'session',
       id,
       kind,
-      label: sessionLabel(meta, id),
+      label: ids ? shortId(id) : sessionLabel(meta, id),
       isCurrent: id === currentId,
       children: [...agentNodes(id), ...kids],
     }
@@ -195,6 +195,12 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
 }
 
 // Flatten a tree into display rows with box-drawing prefixes
+// A tree is an orphan when its root session has no parent (it is a root) and no
+// /branch, /fork, /clear or /compact children. Subagents don't count as links.
+export function isOrphan(tree) {
+  return tree.type === 'session' && !tree.children.some((c) => c.type === 'session')
+}
+
 export function flatten(node, prefix = '', isLast = true, isRoot = true) {
   const branch = isRoot ? '' : isLast ? '└─ ' : '├─ '
   const rows = [

@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -163,4 +163,17 @@ test("the custom-title.json file decides whose a custom title is", () => {
   // Set here: by "user", and the file's title is the latest
   expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"Renamed","by":"user","at":"2026-12-17T20:02:12.074Z"}'))).toEqual({ customTitle: 'Renamed' })
   expect(parseTitleFile('not json')).toBe(null)
+})
+
+test('ids swap names for short ids, and a lone session is an orphan', () => {
+  const records = indexRecords([
+    { key: sessionKey('aaaaaaaa1111'), value: { id: 'aaaaaaaa1111', customTitle: 'branch-1' } },
+    { key: sessionKey('bbbbbbbb2222'), value: { id: 'bbbbbbbb2222', customTitle: 'branch-1' } },
+    { key: sessionKey('cccccccc3333'), value: { id: 'cccccccc3333', customTitle: 'Lone' } },
+    { key: edgeKey('bbbbbbbb2222'), value: { child: 'bbbbbbbb2222', parent: 'aaaaaaaa1111', kind: 'branch', at: 1 } },
+  ])
+  const tree = buildTree('aaaaaaaa1111', records, { currentId: 'bbbbbbbb2222', ids: true })
+  expect(formatText(flatten(tree))).toBe('● aaaaaaaa\n└─ ⑂ bbbbbbbb  ← you are here')
+  expect(isOrphan(tree)).toBe(false)
+  expect(isOrphan(buildTree('cccccccc3333', records))).toBe(true)
 })

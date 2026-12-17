@@ -159,3 +159,36 @@ test('/rename names the session in the tree at once', async ($, on) => {
 
   expect(saved.get('session:s')).toMatchObject({ renamedTo: 'Flaky test hunt' })
 })
+
+test('/tree text ids shows short ids in place of names', async ($, on) => {
+  const saved = new Map<string, unknown>([
+    ['session:aaaaaaaa1111', { id: 'aaaaaaaa1111', customTitle: 'branch-1', cwd: '/work' }],
+    ['session:bbbbbbbb2222', { id: 'bbbbbbbb2222', customTitle: 'branch-1', cwd: '/work' }],
+    ['edge:bbbbbbbb2222', { child: 'bbbbbbbb2222', parent: 'aaaaaaaa1111', kind: 'branch', at: 1 }],
+  ])
+  stubSession(on, saved, { id: 'bbbbbbbb2222' })
+
+  const answer = await $.command.run({ command: 'tree', args: 'text ids' })
+  expect(answer.text).toBe('● aaaaaaaa\n└─ ⑂ bbbbbbbb  ← you are here')
+})
+
+test('the pane buttons hide lone sessions and swap names for ids', async ($, on) => {
+  const saved = new Map<string, unknown>([
+    ['session:p', { id: 'p', customTitle: 'Main', cwd: '/work' }],
+    ['session:c', { id: 'c', customTitle: 'Side quest', cwd: '/work' }],
+    ['edge:c', { child: 'c', parent: 'p', kind: 'branch', at: 1 }],
+    ['session:lonely99', { id: 'lonely99', customTitle: 'Lone', cwd: '/work' }],
+  ])
+  stubSession(on, saved, { id: 'c' })
+
+  expect((await $.command.run({ command: 'tree', args: 'all text' })).text).toContain('Lone')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'toggle:orphans' })
+  expect((await $.command.run({ command: 'tree', args: 'all text' })).text).not.toContain('Lone')
+  await ui.press({ key: 'toggle:ids' })
+  expect((await $.command.run({ command: 'tree', args: 'text' })).text).toBe('● p\n└─ ⑂ c  ← you are here')
+  // Put both back, since the toggles last as long as the mod is loaded
+  await ui.press({ key: 'toggle:orphans' })
+  await ui.press({ key: 'toggle:ids' })
+  expect((await $.command.run({ command: 'tree', args: 'text' })).text).toBe('● Main\n└─ ⑂ Side quest  ← you are here')
+})

@@ -41,6 +41,7 @@ In that session:
 2. Run `/branch try-something`, then `/tree`. A pane opens with the two sessions linked.
 3. Ask Claude to use a subagent, or run `/subtask ...`, and watch it appear under the session.
 4. `/tree all` shows every tree in this folder. `/tree text` prints the tree into the transcript. `/tree rescan` reads every transcript in the project again for `derived-from` records.
+5. In the pane, `o` hides or shows lone sessions (a session with no parent and no branches or forks; the tree you're in always shows), and `i` swaps names for short ids, which helps when /resume has given a parent its branch's name. Both are also buttons under the tree. `/tree text ids` prints ids.
 5. In the pane, move with Up/Down and press Enter on another session to switch to it, or on a running subagent to open its transcript.
 6. Press Esc to close the pane.
 
@@ -107,6 +108,8 @@ Each row shows the best name the mod knows, falling back to the first 8 characte
 4. **First prompt:** the first line of the first prompt a person typed.
 
 The transcript line types and field names are read from the Claude Code 2.1.351 program (`custom-title`/`customTitle`, `ai-title`/`aiTitle`); they aren't documented, so the parser skips anything it doesn't recognise. Transcripts are re-read each time the tree opens, but only files that changed since the last read, so after the first open that's usually just the current session's file. Since every transcript in the project now gets a name, `/tree all` lists every session in the folder, not just those with a known parent.
+
+The short-id view is a toggle, not a key to hold: a terminal tells a program when a key is pressed but not when it is let go, and Claude Code's `ui.key` event has no release either.
 
 ## Layout
 
