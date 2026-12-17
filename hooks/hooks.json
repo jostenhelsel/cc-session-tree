@@ -1,0 +1,4 @@
+{
+  "description": "The session-tree hooks module",
+  "modules": ["./register.js"]
+}

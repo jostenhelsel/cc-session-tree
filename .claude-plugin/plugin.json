@@ -1,0 +1,6 @@
+{
+  "name": "session-tree",
+  "version": "0.1.0",
+  "description": "Shows your Claude Code sessions as a tree: /branch and /fork lineage, with subtasks and subagents nested under the session that started them",
+  "author": { "name": "Josten Helsel" }
+}

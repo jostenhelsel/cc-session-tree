@@ -1,0 +1,86 @@
+# session-tree
+
+A Claude Code mod that shows your sessions as a tree instead of a flat list. It tracks where each session came from (`/branch`, `/fork`, `/clear`) and nests the subagents, forked subagents and `/subtask` runs under the session that started them.
+
+```
+● Refactor auth module
+├─ ⑂ try-oauth2  ← you are here
+│  ├─ ◦ Find callers of login() (running)
+│  │  └─ ⇢ Try fix B
+│  └─ ↻ 3f2a9c1e
+└─ ⇉ open a draft PR
+```
+
+| Glyph | Meaning |
+| :- | :- |
+| `●` | Root session (no known parent) |
+| `⑂` | Made with `/branch` (same process, conversation copied) |
+| `⇉` | Made with `/fork` in agent view (new background session) |
+| `↻` | Started with `/clear` from the session above it |
+| `◦` | Subagent |
+| `⇢` | Forked subagent or `/subtask` |
+
+Status: **skeleton**. It passes `claude plugin validate` on Claude Code 2.1.351. The tests are written but have not been run yet, and the pane has not been seen in a real session.
+
+## Try it locally
+
+You need Claude Code in a terminal (or the Code tab of the Desktop app). Mods don't run in claude.ai chat.
+
+```bash
+git clone https://github.com/jostenhelsel/cc-session-tree
+cd cc-session-tree
+claude --version            # built against 2.1.351
+claude plugin validate .    # static check: lists hooks and calls
+claude plugin test          # runs tests/*.test.ts, no session needed
+claude --plugin-dir .       # start a session with the mod loaded
+```
+
+In that session:
+
+1. Send a prompt or two (the first prompt names the session).
+2. Run `/branch try-something`, then `/tree`. A pane opens with the two sessions linked.
+3. Ask Claude to use a subagent, or run `/subtask ...`, and watch it appear under the session.
+4. `/tree all` shows every tree in this folder. `/tree text` prints the tree into the transcript.
+5. Press Esc to close the pane.
+
+Edits to `hooks/*.js` hot-reload while a `--plugin-dir` session is open. Claude Code also writes type declarations for your exact version into `.claude-plugin/types/` (ignored by git), which your editor can use for autocomplete.
+
+## Layout
+
+```
+.claude-plugin/plugin.json   manifest
+hooks/hooks.json             points Claude Code at the hooks module
+hooks/register.js            the hooks: event observers, /tree, the pane
+hooks/lineage.js             pure logic: records, tree building, text layout
+tests/lineage.test.ts        unit tests for lineage.js
+tests/session-tree.test.ts   hook tests with $.store and the session stubbed
+```
+
+`register.js` is the only file that calls the mods API (`$`). `lineage.js` has no `$` in it, so the tree logic can be tested without firing events.
+
+## How parent/child links are found
+
+Claude Code's mods API doesn't hand you a "parent session id". It does tell a mod when the conversation is swapped and what agents exist, so the mod records lineage as it happens:
+
+| What you do | Event the mod hooks | What it records |
+| :- | :- | :- |
+| `/branch [name]` | `command.run` notes the command, then `session.load` fires for the swap. The hook reads `$.session.id()` before `next(e)` (old id) and gets the new id from `next`'s result. | `edge:<new>` → `{ parent: <old>, kind: 'branch' }`, titled with the branch name |
+| `/clear` | Same `session.load` path | `edge:<new>` → `{ kind: 'clear' }` (drawn dim) |
+| `/resume`, `/rewind` | Same path | Nothing. Switching to an existing session or rewinding isn't parentage |
+| `/fork` (agent view) | `command.run` for `fork`. The new session runs in another process, so the mod parses its id out of `/fork`'s confirmation line. | `edge:<new>` → `{ kind: 'fork' }` |
+| Subagent, forked subagent, `/subtask` | `agent.spawn`, whose result carries the new `agentId`; `e.parentAgentId` gives nesting | `agent:<session>:<agentId>` |
+| Live agent status | `$.agent.list()` when drawing | Not stored; merged into the drawing |
+
+Records live in `$.store`, which every local session that loads the mod shares (a JSON file under `~/.claude/plugins/store/`). Each record has its own key so two sessions writing at once don't overwrite each other.
+
+## Open questions
+
+1. **`/fork` ids.** Parsing the session id from `/fork`'s output text is fragile. Is there a structured field for it, or does the new session's `classic.SessionStart` (`source: 'fork'`) carry anything that points back to its parent?
+2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
+3. **Sessions made without the mod.** Anything created before the mod was installed, or with `claude --resume <id> --fork-session` from the shell, has no edge. Could the tree be backfilled by reading transcripts in `~/.claude/projects/`? Forked transcripts get new message UUIDs, so matching on them may not work.
+4. **Are subtasks fully trackable?** `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
+5. **Should `/clear` count as lineage?** It's shown dimmed now. It could be hidden, or made a setting with `userConfig`.
+6. **Navigation.** A row could be a button that resumes that session with `$.session.load({ id })`. That swaps the conversation, so it should ask first.
+7. **Growth.** `$.store` is capped at 4 MiB. Records for sessions that Claude Code has cleaned up (`cleanupPeriodDays`) should be pruned.
+8. **Drawing cost.** The pane reads every stored key on each redraw. That's fine for a skeleton; a cache refreshed on change would be better.
+9. **Other apps.** The pane uses only `Box` and `Text`, which every app draws, but it hasn't been checked in the Desktop app or VS Code.

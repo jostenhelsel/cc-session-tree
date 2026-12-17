@@ -1,0 +1,5 @@
+# Written by Claude Code when it loads the mod with --plugin-dir; regenerated per version
+.claude-plugin/types/
+tsconfig.json
+node_modules/
+.DS_Store
