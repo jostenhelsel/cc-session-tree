@@ -1,7 +1,7 @@
 // session-tree: a pane that shows Claude Code sessions as a tree.
 //
 // How lineage is detected (see README "How parent/child links are found"):
-//   - /branch, /clear     -> the `session.load` event, which fires when this process
+//   - /branch, /compact   -> the `session.load` event, which fires when this process
 //                            swaps conversations. We read the old id before next(e)
 //                            and the new id after, and use the slash command we saw
 //                            just before (`command.run`) to name the kind of swap.
@@ -96,7 +96,7 @@ async function buildRows($, { ids = showIds } = {}) {
 // the mod was installed (or from the shell) their parent, and title lines give
 // every session its name. Only files that changed since the last scan are read
 // again; SCAN_VERSION makes older scans count as unread.
-const SCAN_VERSION = 4
+const SCAN_VERSION = 5
 async function backfill($, force) {
   const info = await $.session.info()
   if (!info.transcriptPath) return 0

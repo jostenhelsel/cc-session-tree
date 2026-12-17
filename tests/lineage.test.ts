@@ -31,9 +31,10 @@ test('nests branches, forks and agents under the right parents', () => {
   )
 })
 
-test('only /branch and /clear make parent links', () => {
+test('only /branch and /compact make parent links', () => {
   expect(classifySwap({ command: 'branch', hadExplicitId: false, hadMessages: false })).toBe('branch')
-  expect(classifySwap({ command: 'clear', hadExplicitId: false, hadMessages: false })).toBe('clear')
+  expect(classifySwap({ command: 'compact', hadExplicitId: false, hadMessages: false })).toBe('compact')
+  expect(classifySwap({ command: 'clear', hadExplicitId: false, hadMessages: false })).toBe(null)
   expect(classifySwap({ command: 'resume', hadExplicitId: true, hadMessages: false })).toBe(null)
   expect(classifySwap({ command: 'rewind', hadExplicitId: false, hadMessages: true })).toBe(null)
 })
@@ -178,11 +179,16 @@ test('ids swap names for short ids, and a lone session is an orphan', () => {
   expect(isOrphan(buildTree('cccccccc3333', records))).toBe(true)
 })
 
-test('/clear gives its session a parent even after a /resume, and its carried name is skipped', () => {
+test('/clear gives no parent, /compact does even after a /resume, and a carried name is skipped', () => {
   const df = (id: string, ...entries: [string, string][]) =>
     JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: entries.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
   const cleared = df('clr', ['br', 'clear'], ['root', 'resume'], ['root', 'branch'], ['root', 'fork'])
-  expect(edgeFromTranscript(cleared, 'clr', 0)).toMatchObject({ child: 'clr', parent: 'br', kind: 'clear' })
+  expect(edgeFromTranscript(cleared, 'clr', 0)).toBe(null)
+  const compacted = df('cmp', ['br', 'compact'], ['root', 'resume'], ['root', 'branch'])
+  expect(edgeFromTranscript(compacted, 'cmp', 0)).toMatchObject({ child: 'cmp', parent: 'br', kind: 'compact' })
+  // A /clear link stored by an older version is left out of the tree
+  const records = indexRecords([{ key: edgeKey('clr'), value: { child: 'clr', parent: 'br', kind: 'clear', at: 1 } }])
+  expect(records.parentOf.has('clr')).toBe(false)
   // A branch whose list holds a /resume was written by that /resume, not by /branch
   expect(edgeFromTranscript(df('s', ['root', 'branch'], ['root', 'resume']), 's', 0)).toBe(null)
   const text = cleared + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"clr"}\n'

@@ -1,13 +1,13 @@
 # session-tree
 
-A Claude Code mod that shows your sessions as a tree instead of a flat list. It tracks where each session came from (`/branch`, `/fork`, `/clear`) and nests the subagents, forked subagents and `/subtask` runs under the session that started them.
+A Claude Code mod that shows your sessions as a tree instead of a flat list. It tracks where each session's context came from (`/branch`, `/fork`, `/compact`) and nests the subagents, forked subagents and `/subtask` runs under the session that started them.
 
 ```
 ● Refactor auth module
 ├─ ⑂ try-oauth2  ← you are here
 │  ├─ ◦ Find callers of login() (running)
 │  │  └─ ⇢ Try fix B
-│  └─ ↻ 3f2a9c1e
+│  └─ ⤓ 3f2a9c1e
 └─ ⇉ open a draft PR
 ```
 
@@ -16,7 +16,7 @@ A Claude Code mod that shows your sessions as a tree instead of a flat list. It 
 | `●` | Root session (no known parent) |
 | `⑂` | Made with `/branch` (same process, conversation copied) |
 | `⇉` | Made with `/fork` in agent view (new background session) |
-| `↻` | Started with `/clear` from the session above it |
+| `⤓` | Made by `/compact` from the session above it (starts from its summary) |
 | `◦` | Subagent |
 | `⇢` | Forked subagent or `/subtask` |
 
@@ -76,7 +76,7 @@ The first time the tree opens in a session, the mod reads every `.jsonl` file in
 What the records mean, from a real test of `/branch`, `/fork` and `/resume` (Dec 18):
 
 - **`sessions` is a history, not a parent list.** It lists where the session's content came from, oldest first, and it grows: each `/resume` appends the session resumed from (`via: "resume"`) and merges in that session's own list.
-- **The first entry of the first record is the parent**, when the session was made from another: `branch` (`/branch`), `background` (`/fork` in agent view, shown as a fork), `compact` or `clear`.
+- **The first entry of the first record is the parent**, when the session was made from another: `branch` (`/branch`), `background` (`/fork` in agent view, shown as a fork) or `compact`. A first entry via `clear` gives no parent (see below).
 - **`fork` on the original is not a parent.** Resuming the original after a `/branch` writes a record into the original naming the branch `via: "fork"`. Reading that as a parent made the branch and its original each other's parent, which is why sessions showed up twice.
 - **A first record that already holds a `resume`** was written by a later `/resume` in a fresh session, so it gives no parent either.
 
@@ -91,14 +91,14 @@ Where it comes from, as far as I could find (Dec 17, 2026):
 - **The program itself:** the string `derived-from` is in the Claude Code 2.1.351 binary, in the same table as other transcript line types such as `file-history-snapshot`, `ai-title`, `last-prompt`, `content-replacement`, `attribution-snapshot` and `pr-link`. So it's a transcript line type Claude Code writes on purpose, not something another tool added.
 - **Related changelog entries** (none names the record): 2.1.118 "Fixed `/fork` writing the full parent conversation to disk per fork — now writes a pointer and hydrates on read", and 2.1.218 "Fixed fork-session lineage being lost after compaction in headless and SDK sessions". The second fits a record that lists both `compact` and `fork`.
 
-Still inferred: what `compact` and `clear` records look like (not seen in a test yet), and whether subagents write one. To check on your machine:
+Still inferred: what `compact` records look like (not seen in a test yet; assumed to match `clear`, below), and whether subagents write one. To check on your machine:
 
 ```bash
 grep -c '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -v ':0$'
 grep -h '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -o '"via":"[a-z_-]*"' | sort | uniq -c
 ```
 
-A session made by /clear (or /compact) is the exception: its first record puts its own entry first (via `clear`) and then copies the old session's history, /resumes included, so a first entry via `clear` or `compact` is its parent even when the list holds a `resume`. /clear also keeps the old session's name, and its `custom-title.json` then says `"by":"carried"`; the mod uses a custom title only when `by` is `"user"`.
+A session made by /clear writes its first record differently (seen Dec 18): its own entry comes first (via `clear`), then a copy of the old session's history, /resumes included. The mod assumes /compact does the same, so a first entry via `compact` is the parent even when the list holds a `resume`. **/clear gives no parent** (decided Dec 18): it carries no context over, and the tree is about where context came from, so a cleared session starts its own tree (and `o` hides it while it has no children). Links an older version stored for /clear are ignored. /clear also keeps the old session's name, and its `custom-title.json` then says `"by":"carried"`; the mod uses a custom title only when `by` is `"user"`.
 
 ## Session names
 
@@ -133,7 +133,8 @@ Claude Code's mods API doesn't hand you a "parent session id". It does tell a mo
 | What you do | Event the mod hooks | What it records |
 | :- | :- | :- |
 | `/branch [name]` | `command.run` notes the command, then `session.load` fires for the swap. The hook reads `$.session.id()` before `next(e)` (old id) and gets the new id from `next`'s result. | `edge:<new>` → `{ parent: <old>, kind: 'branch' }`, titled with the branch name |
-| `/clear` | Same `session.load` path | `edge:<new>` → `{ kind: 'clear' }` (drawn dim) |
+| `/compact` | Same `session.load` path, if it swaps the session | `edge:<new>` → `{ kind: 'compact' }` |
+| `/clear` | Same path | Nothing. No context comes across, so a cleared session starts its own tree |
 | `/resume`, `/rewind` | Same path | Nothing. Switching to an existing session or rewinding isn't parentage |
 | `/fork` (agent view) | `command.run` for `fork`. The new session runs in another process, so the mod parses its id out of `/fork`'s confirmation line. | `edge:<new>` → `{ kind: 'fork' }` |
 | Subagent, forked subagent, `/subtask` | `agent.spawn`, whose result carries the new `agentId`; `e.parentAgentId` gives nesting | `agent:<session>:<agentId>` |
@@ -147,7 +148,7 @@ Records live in `$.store`, which every local session that loads the mod shares (
 2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
 3. **Sessions made without the mod.** Now backfilled from `derived-from` records, which aren't documented and may change. Sessions with no such record still have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder; reading only each file's first lines would be cheaper if the record turns out to sit near the top. Session names now come from the same read (see "Session names").
 4. **Are subtasks fully trackable?** `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
-5. **Should `/clear` count as lineage?** It's shown dimmed now. It could be hidden, or made a setting with `userConfig`.
+5. **`/clear` and the live hooks.** Settled Dec 18: `/clear` isn't lineage. Still open: in a Dec 18 test the mod didn't record a `/clear` live, so Claude Code may not tell mods about `/clear` (or `/compact`) through `command.run`. Transcripts cover `/compact` either way.
 6. **Navigation.** Rows are now buttons that switch with `$.session.load({ id })`. Should Enter ask first, and what should happen for a `/fork` session that's still running in the background?
 7. **Growth.** `$.store` is capped at 4 MiB. Records for sessions that Claude Code has cleaned up (`cleanupPeriodDays`) should be pruned.
 8. **Drawing cost.** The pane reads every stored key on each redraw. That's fine for a skeleton; a cache refreshed on change would be better.

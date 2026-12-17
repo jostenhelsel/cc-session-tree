@@ -54,13 +54,15 @@ export const GLYPH = {
 
 // Decide what kind of swap a session.load was, from the slash command that
 // caused it (if one was seen) and the event's own fields.
-// Returns null for swaps that are not parentage (resume, rewind).
+// Returns null for swaps that are not parentage (resume, rewind, /clear).
+// /clear makes a new session that inherits no context, so it gets no parent
+// (Dec 18): the tree is about where context came from. /compact does carry a
+// summary over, so it stays a child.
 export function classifySwap({ command, hadExplicitId, hadMessages }) {
   if (hadMessages) return null // a rewind keeps the same session
   if (command === 'branch') return 'branch'
-  if (command === 'clear') return 'clear'
-  if (command === 'resume' || hadExplicitId) return null // switching, not inheriting
-  return 'clear'
+  if (command === 'compact') return 'compact'
+  return null // /clear, /resume, or a swap we can't name
 }
 
 // Find the first session id (a UUID) in a command's printed output, skipping
@@ -98,6 +100,8 @@ export function indexRecords(entries) {
   edges.sort((a, b) => (a.source === 'transcript') - (b.source === 'transcript') || (a.at ?? 0) - (b.at ?? 0))
   for (const edge of edges) {
     if (!edge.child || !edge.parent || edge.child === edge.parent || parentOf.has(edge.child)) continue
+    // Links an older version stored for /clear: no context came across them
+    if (edge.kind === 'clear') continue
     if (isAncestor(edge.child, edge.parent, parentOf)) continue
     parentOf.set(edge.child, edge)
   }
@@ -261,12 +265,13 @@ export function titleFrom(text, max = 48) {
 // was written by a later /resume, and a "fork" entry is that mark on the
 // original, so neither gives a parent.
 //
-// /clear and /compact are the exception (seen Dec 18): the new session's
+// /clear and /compact write differently (seen Dec 18): the new session's
 // first record puts its own entry first ("clear" from the session it was
 // cleared from) and then copies that session's history, /resumes included.
-// So a first entry via "clear" or "compact" is the parent even when the
-// list holds a "resume".
-const NOT_A_PARENT = new Set(['fork', 'resume'])
+// So a first entry via "compact" is the parent even when the list holds a
+// "resume". A first entry via "clear" gives no parent: /clear carries no
+// context over, and the tree follows context.
+const NOT_A_PARENT = new Set(['fork', 'resume', 'clear'])
 
 // Map a `via` value to one of our edge kinds
 export function kindFromVia(via) {
@@ -307,7 +312,7 @@ export function edgeFromTranscript(text, fileSessionId, at) {
     if (child !== fileSessionId) continue
     const first = rec.parents[0]
     if (!first || first.id === child) return null
-    const ownsList = first.via === 'clear' || first.via === 'compact'
+    const ownsList = first.via === 'compact'
     if (!ownsList && rec.parents.some((p) => p.via === 'resume')) return null
     if (NOT_A_PARENT.has(first.via)) return null
     return { child, parent: first.id, kind: kindFromVia(first.via), at, source: 'transcript' }
