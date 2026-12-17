@@ -31,6 +31,8 @@ function stubSession(on, saved: Map<string, unknown>, session: { id: string }, t
   on('session.surfaces', () => ({ value: [] }))
   on('agent.list', () => ({ value: [] }))
   on('command.register', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.log', () => ({ value: undefined }))
   on('session.start', () => ({ cwd: '/work' }))
 }
 
@@ -40,10 +42,11 @@ test('/branch records the new session as a child of the old one', async ($, on) 
   stubSession(on, saved, session)
   // Claude Code's own /branch prints nothing we need
   on('command.run', () => ({ text: '' }))
-  // The swap: Claude Code binds the new session and answers its id
+  // The swap: Claude Code binds the new session and answers its id.
+  // A call on $ is answered with { value }, as for the store above.
   on('session.load', () => {
     session.id = 'child-id'
-    return { id: 'child-id' }
+    return { value: { id: 'child-id' } }
   })
 
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -88,11 +91,13 @@ test('pressing another session in the pane switches to it', async ($, on) => {
   on('session.load', ($, e) => {
     loaded.push(e.id)
     session.id = e.id
-    return { id: e.id }
+    return { value: { id: e.id } }
   })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.press({ key: 'session:p' })
+  // The press starts the switch without waiting on it, so let it finish
+  await new Promise((resolve) => setTimeout(resolve, 0))
   expect(loaded).toEqual(['p'])
 })
 
