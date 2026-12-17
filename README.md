@@ -31,7 +31,7 @@ This adds the clone as a marketplace in your user settings and reads the mod str
 
 - `/tree` opens the tree you're in. `/tree all` shows every tree in this folder.
 - Up/Down and Enter switch to another session, or open a running subagent. Esc closes.
-- `o` hides or shows lone sessions (no parent, no children). `i` swaps names for short ids, handy when /resume has given a parent its branch's name.
+- `o` hides or shows lone sessions (no parent and no branches; compactions don't count). `i` swaps names for short ids, handy when /resume has given a parent its branch's name.
 - `/tree text` prints the tree into the transcript (add `ids` for short ids). `/tree rescan` re-reads every transcript in the project.
 
 Sessions made before the mod was installed are placed from Claude Code's transcript files, so the tree works on existing projects too.
