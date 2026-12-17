@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -72,4 +72,34 @@ test("the mod's own links win over backfilled ones", () => {
   expect(shouldStoreBackfill(undefined, { parent: 'a', kind: 'fork' })).toBe(true)
   expect(shouldStoreBackfill({ parent: 'b', kind: 'branch' }, { parent: 'a', kind: 'fork' })).toBe(false)
   expect(shouldStoreBackfill({ parent: 'b', kind: 'fork', source: 'transcript' }, { parent: 'a', kind: 'fork' })).toBe(true)
+})
+
+test('a session row shows its best name, and the short id only when it has none', () => {
+  const id = '0844a5c7-2ce1-45cd-ae54-5986f7e3ae75'
+  expect(sessionLabel(undefined, id)).toBe('0844a5c7')
+  expect(sessionLabel({ prompt: 'first prompt' }, id)).toBe('first prompt')
+  expect(sessionLabel({ prompt: 'first prompt', aiTitle: 'Generated title' }, id)).toBe('Generated title')
+  expect(sessionLabel({ aiTitle: 'Generated title', branchName: 'my-branch' }, id)).toBe('my-branch')
+  expect(sessionLabel({ branchName: 'my-branch', customTitle: 'Renamed' }, id)).toBe('Renamed')
+  expect(sessionLabel({ title: 'older record' }, id)).toBe('older record')
+  expect(sessionLabel({ customTitle: '   ' }, id)).toBe('0844a5c7')
+})
+
+test('names are read from a transcript, the last title of each kind winning', () => {
+  const text = [
+    '{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}',
+    '{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat: meta line"}}',
+    '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Make the tree show names\\nplease"}]}}',
+    '{"type":"ai-title","aiTitle":"First guess","sessionId":"s"}',
+    'not json',
+    '{"type":"ai-title","aiTitle":"Session names in the tree","sessionId":"s"}',
+    '{"type":"custom-title","customTitle":"Names","sessionId":"s"}',
+    '{"type":"user","message":{"role":"user","content":"a later prompt"}}',
+  ].join('\n')
+  expect(namesFromTranscript(text)).toEqual({
+    prompt: 'Make the tree show names',
+    aiTitle: 'Session names in the tree',
+    customTitle: 'Names',
+  })
+  expect(namesFromTranscript('{"type":"user"}\n')).toEqual({})
 })

@@ -37,6 +37,7 @@ import {
   scanKey,
   sessionKey,
   shouldStoreBackfill,
+  namesFromTranscript,
   titleFrom,
 } from './lineage.js'
 
@@ -49,8 +50,6 @@ let lastCommand = null
 let lastCommandArgs = ''
 // Whether /tree should show every root in this folder, not just the current tree
 let showAll = false
-// Whether this process has already read the transcripts folder once
-let backfilled = false
 
 // Read every record this mod has stored
 async function loadRecords($) {
@@ -83,9 +82,11 @@ async function buildRows($) {
   return rows
 }
 
-// Read the derived-from records in this project's transcripts, so sessions made
-// before the mod was installed (or from the shell) still get their parent.
-// Only files that changed since the last scan are read again.
+// Read this project's transcripts: derived-from records give sessions made before
+// the mod was installed (or from the shell) their parent, and title lines give
+// every session its name. Only files that changed since the last scan are read
+// again; SCAN_VERSION makes older scans count as unread.
+const SCAN_VERSION = 2
 async function backfill($, force) {
   const info = await $.session.info()
   if (!info.transcriptPath) return 0
@@ -96,8 +97,13 @@ async function backfill($, force) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.jsonl')) continue
     const id = entry.name.slice(0, -'.jsonl'.length)
     const seen = await $.store.get(scanKey(id))
-    if (!force && seen && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
+    if (!force && seen && seen.v === SCAN_VERSION && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
     const text = await $.fs.read(dir + '/' + entry.name)
+    const names = namesFromTranscript(text)
+    // Names read from the file replace older ones, but never the mod's own
+    // /branch name or a /rename it saw live after the file was written
+    const held = await $.store.get(sessionKey(id))
+    await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, ...(held?.customTitle && !names.customTitle ? { customTitle: held.customTitle } : {}) })
     const edge = edgeFromTranscript(text, id, entry.mtimeMs)
     if (edge && shouldStoreBackfill(await $.store.get(edgeKey(edge.child)), edge)) {
       await $.store.set(edgeKey(edge.child), edge)
@@ -106,15 +112,16 @@ async function backfill($, force) {
       }
       added += 1
     }
-    await $.store.set(scanKey(id), { mtimeMs: entry.mtimeMs, size: entry.size })
+    await $.store.set(scanKey(id), { mtimeMs: entry.mtimeMs, size: entry.size, v: SCAN_VERSION })
   }
   return added
 }
 
-// Backfill once per process, quietly: a failure leaves the tree as it was
+// Read changed transcripts, quietly: a failure leaves the tree as it was.
+// Run each time the tree is shown, so new names and /rename show up; files
+// that haven't changed are skipped, so after the first time only the current
+// session's transcript is read again.
 async function backfillOnce($) {
-  if (backfilled) return
-  backfilled = true
   try {
     await backfill($, false)
   } catch (err) {
@@ -160,8 +167,8 @@ export async function recordSwap($, { parent, child, command, args, input }) {
   const kind = classifySwap({ command, hadExplicitId: input.id !== undefined, hadMessages: input.messages !== undefined })
   if (!kind) return
   await $.store.set(edgeKey(child), { child, parent, kind, at: Date.now() })
-  const title = kind === 'branch' && args.trim() ? titleFrom(args) : undefined
-  await noteSession($, child, title ? { title } : {})
+  const branchName = kind === 'branch' && args.trim() ? titleFrom(args) : undefined
+  await noteSession($, child, branchName ? { branchName } : {})
   $.ui.invalidate('ui.render')
 }
 
@@ -198,12 +205,12 @@ export function register(on) {
     return next(e)
   })
 
-  // Name a session after its first prompt, unless /branch already named it
+  // Keep a session's first prompt as a fallback name, until a better one is known
   on('prompt.submit', async ($, e, next) => {
     const id = await $.session.id()
     const held = await $.store.get(sessionKey(id))
-    if (!held?.title && typeof e.text === 'string' && !e.text.startsWith('/')) {
-      await noteSession($, id, { title: titleFrom(e.text) })
+    if (!held?.prompt && typeof e.text === 'string' && !e.text.startsWith('/')) {
+      await noteSession($, id, { prompt: titleFrom(e.text) })
     }
     return next(e)
   }).catch(passOn)
@@ -228,6 +235,17 @@ export function register(on) {
       return {}
     }
 
+    if (e.command === 'rename') {
+      // /rename names the session; keep the name so the row shows it at once
+      const result = await next(e)
+      const name = e.args.trim()
+      if (name) {
+        await noteSession($, await $.session.id(), { customTitle: titleFrom(name) })
+        $.ui.invalidate('ui.render')
+      }
+      return result
+    }
+
     if (e.command === 'fork') {
       // /fork in agent view copies this session into a new background session.
       // Its confirmation line carries the new session's id.
@@ -237,7 +255,7 @@ export function register(on) {
       if (child) {
         await $.store.set(edgeKey(child), { child, parent, kind: 'fork', at: Date.now() })
         const args = e.args.trim()
-        await $.store.set(sessionKey(child), { id: child, cwd: await $.session.cwd(), startedAt: Date.now(), title: args ? titleFrom(args) : undefined })
+        await $.store.set(sessionKey(child), { id: child, cwd: await $.session.cwd(), startedAt: Date.now(), branchName: args ? titleFrom(args) : undefined })
         $.ui.invalidate('ui.render')
       }
       return result

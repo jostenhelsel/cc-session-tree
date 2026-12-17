@@ -62,7 +62,7 @@ test('/branch records the new session as a child of the old one', async () => {
   await recordSwap(fakePlugin$(saved), { parent: 'parent-id', child: 'child-id', command: 'branch', args: 'try-streaming', input: {} })
 
   expect(saved.get('edge:child-id')).toMatchObject({ child: 'child-id', parent: 'parent-id', kind: 'branch' })
-  expect(saved.get('session:child-id')).toMatchObject({ title: 'try-streaming', cwd: '/work' })
+  expect(saved.get('session:child-id')).toMatchObject({ branchName: 'try-streaming', cwd: '/work' })
 })
 
 test('/resume of a saved session adds no link', async () => {
@@ -130,12 +130,28 @@ test('/tree rescan links sessions from derived-from records in transcripts', asy
   }))
   on('fs.read', ($, e) => ({
     value: e.path.endsWith('/child.jsonl')
-      ? '{"type":"user"}\n{"type":"derived-from","v":1,"sessionId":"child","sessions":[{"type":"claude_code_session","id":"parent","via":"compact"},{"type":"claude_code_session","id":"parent","via":"fork"}]}\n'
-      : '{"type":"user"}\n',
+      ? '{"type":"user"}\n{"type":"derived-from","v":1,"sessionId":"child","sessions":[{"type":"claude_code_session","id":"parent","via":"compact"},{"type":"claude_code_session","id":"parent","via":"fork"}]}\n{"type":"custom-title","customTitle":"Try streaming","sessionId":"child"}\n'
+      : '{"type":"user","message":{"role":"user","content":"Set up the API client"}}\n{"type":"ai-title","aiTitle":"API client setup","sessionId":"parent"}\n',
   }))
 
   const answer = await $.command.run({ command: 'tree', args: 'rescan' })
   expect(answer.text).toBe('Session tree: read every transcript in this project, 1 parent link added or updated.')
   expect(saved.get('edge:child')).toMatchObject({ parent: 'parent', kind: 'fork', source: 'transcript' })
-  expect(saved.get('scan:parent')).toEqual({ mtimeMs: 4, size: 50 })
+  expect(saved.get('scan:parent')).toEqual({ mtimeMs: 4, size: 50, v: 2 })
+  // Every transcript gives its session a name
+  expect(saved.get('session:child')).toMatchObject({ customTitle: 'Try streaming' })
+  expect(saved.get('session:parent')).toMatchObject({ aiTitle: 'API client setup', prompt: 'Set up the API client' })
+
+  const tree = await $.command.run({ command: 'tree', args: 'text' })
+  expect(tree.text).toBe('● API client setup\n└─ ⇉ Try streaming  ← you are here')
+})
+
+test('/rename names the session in the tree at once', async ($, on) => {
+  const saved = new Map<string, unknown>([['session:s', { id: 's', cwd: '/work', prompt: 'fix the flaky test' }]])
+  stubSession(on, saved, { id: 's' })
+  on('command.run', () => ({ text: '' }))
+
+  await $.command.run({ command: 'rename', args: 'Flaky test hunt' })
+
+  expect(saved.get('session:s')).toMatchObject({ customTitle: 'Flaky test hunt' })
 })

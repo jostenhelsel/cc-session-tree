@@ -4,11 +4,13 @@
 // The data model is three kinds of record, kept in $.store under one key each
 // (one key per record, so two sessions writing at once don't overwrite each other):
 //
-//   session:<id>            { id, cwd, title, startedAt }
+//   session:<id>            { id, cwd, startedAt, customTitle?, branchName?, aiTitle?,
+//                             summary?, prompt?, title? (older records) }
+//                           The row shows the best name it has, see sessionLabel.
 //   edge:<childId>          { child, parent, kind, at, source? }
 //                           kind: 'branch' | 'fork' | 'clear' | 'compact' | 'derived'
 //                           source: 'transcript' when backfilled from a derived-from record
-//   scan:<sessionId>        { mtimeMs, size }  a transcript already read for backfill
+//   scan:<sessionId>        { mtimeMs, size, v }  a transcript already read for backfill
 //   agent:<sessionId>:<id>  { id, sessionId, parentAgentId, type, description, isFork, at }
 //
 // A session has at most one parent edge. Agents (subagents, forked subagents,
@@ -127,7 +129,7 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
       type: 'session',
       id,
       kind,
-      label: meta?.title || shortId(id),
+      label: sessionLabel(meta, id),
       isCurrent: id === currentId,
       children: [...agentNodes(id), ...kids],
     }
@@ -277,4 +279,69 @@ export function shouldStoreBackfill(existing, edge) {
   if (!existing) return true
   if (existing.source !== 'transcript') return false
   return existing.parent !== edge.parent || existing.kind !== edge.kind
+}
+
+// The name a session row shows: the best one known, else the short id.
+//   customTitle  set with /rename (read live or from the transcript)
+//   branchName   typed after /branch or /fork
+//   aiTitle      the title Claude Code generates for a session
+//   summary      an older kind of generated title
+//   title        what earlier versions of this mod stored
+//   prompt       the session's first prompt
+export const NAME_ORDER = ['customTitle', 'branchName', 'aiTitle', 'summary', 'title', 'prompt']
+
+export function sessionLabel(meta, id) {
+  for (const field of NAME_ORDER) {
+    const value = meta?.[field]
+    if (typeof value === 'string' && value.trim()) return titleFrom(value)
+  }
+  return shortId(id)
+}
+
+// The text of a transcript's user message, or '' when it isn't one a person typed
+function promptText(rec) {
+  if (rec.type !== 'user' || rec.isMeta || rec.isSidechain || rec.isCompactSummary) return ''
+  const content = rec.message?.content
+  let text = ''
+  if (typeof content === 'string') text = content
+  else if (Array.isArray(content)) {
+    const block = content.find((b) => b && b.type === 'text' && typeof b.text === 'string')
+    text = block ? block.text : ''
+  }
+  text = text.trim()
+  // Slash commands, command output and other tagged lines aren't prompts
+  if (!text || text.startsWith('<') || text.startsWith('/')) return ''
+  return text
+}
+
+// Read a whole transcript and return the names it records for its session.
+// The transcript format isn't documented, so this is best effort and tolerant:
+// custom-title and ai-title lines (the last of each wins), summary lines, and
+// the first prompt a person typed. Fields it can't find are left out.
+export function namesFromTranscript(text) {
+  const names = {}
+  for (const line of String(text).split('\n')) {
+    if (!line.startsWith('{')) continue
+    // Cheap check before parsing: only a few line types matter
+    const mayName = line.includes('-title"') || line.includes('"summary"')
+    if (!mayName && names.prompt) continue
+    let rec
+    try {
+      rec = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!rec || typeof rec !== 'object') continue
+    if (rec.type === 'custom-title' && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
+      names.customTitle = rec.customTitle.trim()
+    } else if (rec.type === 'ai-title' && typeof rec.aiTitle === 'string' && rec.aiTitle.trim()) {
+      names.aiTitle = rec.aiTitle.trim()
+    } else if (rec.type === 'summary' && typeof rec.summary === 'string' && rec.summary.trim()) {
+      names.summary = rec.summary.trim()
+    } else if (!names.prompt) {
+      const typed = promptText(rec)
+      if (typed) names.prompt = titleFrom(typed)
+    }
+  }
+  return names
 }

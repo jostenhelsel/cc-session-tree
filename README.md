@@ -92,6 +92,17 @@ grep -c '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -v ':0$'
 grep -h '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -o '"via":"[a-z_-]*"' | sort | uniq -c
 ```
 
+## Session names
+
+Each row shows the best name the mod knows, falling back to the first 8 characters of the session id:
+
+1. **`/rename` name:** seen live through `command.run`, and read from the transcript's `custom-title` line (`customTitle` field).
+2. **`/branch` or `/fork` name:** the text typed after the command.
+3. **Generated title:** the transcript's `ai-title` line (`aiTitle` field), then an older `summary` line.
+4. **First prompt:** the first line of the first prompt a person typed.
+
+The transcript line types and field names are read from the Claude Code 2.1.351 program (`custom-title`/`customTitle`, `ai-title`/`aiTitle`); they aren't documented, so the parser skips anything it doesn't recognise. Transcripts are re-read each time the tree opens, but only files that changed since the last read, so after the first open that's usually just the current session's file. Since every transcript in the project now gets a name, `/tree all` lists every session in the folder, not just those with a known parent.
+
 ## Layout
 
 ```
@@ -124,7 +135,7 @@ Records live in `$.store`, which every local session that loads the mod shares (
 
 1. **`/fork` ids.** Parsing the session id from `/fork`'s output text is fragile. Is there a structured field for it, or does the new session's `classic.SessionStart` (`source: 'fork'`) carry anything that points back to its parent?
 2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
-3. **Sessions made without the mod.** Now backfilled from `derived-from` records, which aren't documented and may change. Sessions with no such record still have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder; reading only each file's first lines would be cheaper if the record turns out to sit near the top. Backfilled sessions have no title yet (the `ai-title` line might give one).
+3. **Sessions made without the mod.** Now backfilled from `derived-from` records, which aren't documented and may change. Sessions with no such record still have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder; reading only each file's first lines would be cheaper if the record turns out to sit near the top. Session names now come from the same read (see "Session names").
 4. **Are subtasks fully trackable?** `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
 5. **Should `/clear` count as lineage?** It's shown dimmed now. It could be hidden, or made a setting with `userConfig`.
 6. **Navigation.** Rows are now buttons that switch with `$.session.load({ id })`. Should Enter ask first, and what should happen for a `/fork` session that's still running in the background?
