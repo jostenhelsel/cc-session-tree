@@ -440,17 +440,12 @@ function promptText(rec) {
 // when `fileSessionId` is given.
 export function namesFromTranscript(text, fileSessionId, titleFile) {
   const names = {}
-  // Claude Code copies a branch's custom title onto the original when you
-  // /resume the original from the branch. Its <session-id>/custom-title.json
-  // says who set the title: "user" for /branch or /rename, "peer" when it was
-  // copied from another session, "carried" when /clear kept the old session's
-  // name. Only "user" (or no `by` at all) counts. Without that file, trust a
-  // custom title only when this session was made by /branch or was renamed here.
-  const edge = edgeFromTranscript(text, fileSessionId, 0)
+  // Match the name Claude Code shows (decided Dec 18): any custom title this
+  // session's transcript or <session-id>/custom-title.json holds counts, even
+  // one /resume copied from a branch ("by":"peer") or /clear kept from the old
+  // session ("by":"carried"). The pane's `i` toggle tells same-named sessions
+  // apart.
   const byFile = titleFile && typeof titleFile.customTitle === 'string' ? titleFile : null
-  const ownTitle = byFile
-    ? byFile.by === undefined || byFile.by === 'user'
-    : fileSessionId === undefined || edge?.kind === 'branch' || /<command-name>\/rename<\/command-name>/.test(text)
   for (const line of String(text).split('\n')) {
     if (!line.startsWith('{')) continue
     // Cheap check before parsing: only a few line types matter
@@ -465,7 +460,7 @@ export function namesFromTranscript(text, fileSessionId, titleFile) {
     if (!rec || typeof rec !== 'object') continue
     const other = fileSessionId !== undefined && typeof rec.sessionId === 'string' && rec.sessionId !== fileSessionId
     if (other && rec.type !== 'user') continue
-    if (rec.type === 'custom-title' && ownTitle && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
+    if (rec.type === 'custom-title' && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
       names.customTitle = rec.customTitle.trim()
     } else if (rec.type === 'ai-title' && typeof rec.aiTitle === 'string' && rec.aiTitle.trim()) {
       names.aiTitle = rec.aiTitle.trim()
@@ -476,8 +471,8 @@ export function namesFromTranscript(text, fileSessionId, titleFile) {
       if (typed) names.prompt = titleFrom(typed)
     }
   }
-  // The title file holds the latest title the person set
-  if (byFile && ownTitle && byFile.customTitle.trim()) names.customTitle = byFile.customTitle.trim()
+  // The title file holds the latest title
+  if (byFile && byFile.customTitle.trim()) names.customTitle = byFile.customTitle.trim()
   return names
 }
 

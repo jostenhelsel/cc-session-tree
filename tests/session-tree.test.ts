@@ -141,7 +141,7 @@ test('/tree rescan links sessions from derived-from records in transcripts', asy
   const answer = await $.command.run({ command: 'tree', args: 'rescan' })
   expect(answer.text).toBe('Session tree: read every transcript in this project, 1 parent link added, updated or removed.')
   expect(saved.get('edge:child')).toMatchObject({ parent: 'parent', kind: 'branch', source: 'transcript' })
-  expect(saved.get('scan:parent')).toEqual({ mtimeMs: 4, size: 50, v: 6 })
+  expect(saved.get('scan:parent')).toEqual({ mtimeMs: 4, size: 50, v: 7 })
   // Every transcript gives its session a name
   expect(saved.get('session:child')).toMatchObject({ customTitle: 'Try streaming' })
   expect(saved.get('session:parent')).toMatchObject({ aiTitle: 'API client setup', prompt: 'Set up the API client' })

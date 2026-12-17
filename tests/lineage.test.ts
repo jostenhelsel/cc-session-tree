@@ -139,14 +139,14 @@ test('only the first derived-from record says where a session came from', () => 
   expect(edgeFromTranscript(df('new', ['orig', 'branch'], ['orig', 'fork'], ['br', 'resume']), 'new', 1)).toBe(null)
 })
 
-test("a custom title copied onto the original by /resume isn't its name", () => {
+test('a custom title copied onto the original by /resume is shown, as Claude Code does', () => {
   const original = [
     '{"type":"user","message":{"role":"user","content":"Hi there"}}',
     df('orig', ['br', 'fork']),
     '{"type":"custom-title","customTitle":"branch-1","sessionId":"orig"}',
     '{"type":"ai-title","aiTitle":"Session tree test","sessionId":"orig"}',
   ].join('\n')
-  expect(namesFromTranscript(original, 'orig')).toEqual({ prompt: 'Hi there', aiTitle: 'Session tree test' })
+  expect(namesFromTranscript(original, 'orig')).toEqual({ prompt: 'Hi there', customTitle: 'branch-1', aiTitle: 'Session tree test' })
   // The branch keeps its name, and so does a session renamed with /rename
   expect(namesFromTranscript(df('br', ['orig', 'branch']) + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"br"}', 'br')).toEqual({ customTitle: 'branch-1' })
   const renamed = '{"type":"system","content":"<command-name>/rename</command-name>"}\n{"type":"custom-title","customTitle":"Mine","sessionId":"r"}'
@@ -157,10 +157,10 @@ test("a /fork session's generated title drops its parent's title", () => {
   expect(sessionLabel({ aiTitle: 'Session tree test \u2442 this is the first fork' }, 'x')).toBe('this is the first fork')
 })
 
-test("the custom-title.json file decides whose a custom title is", () => {
+test('the custom-title.json file holds the latest custom title, whoever set it', () => {
   const text = '{"type":"custom-title","customTitle":"branch-1","sessionId":"orig"}'
-  // Copied from the branch: by "peer", so not this session's name
-  expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"branch-1","by":"peer","at":"2026-12-17T20:07:01.394Z"}'))).toEqual({})
+  // Copied from the branch: by "peer", still the name Claude Code shows
+  expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"branch-1","by":"peer","at":"2026-12-17T20:07:01.394Z"}'))).toEqual({ customTitle: 'branch-1' })
   // Set here: by "user", and the file's title is the latest
   expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"Renamed","by":"user","at":"2026-12-17T20:02:12.074Z"}'))).toEqual({ customTitle: 'Renamed' })
   expect(parseTitleFile('not json')).toBe(null)
@@ -179,7 +179,7 @@ test('ids swap names for short ids, and a lone session is an orphan', () => {
   expect(isOrphan(buildTree('cccccccc3333', records))).toBe(true)
 })
 
-test('/clear gives no parent, /compact does even after a /resume, and a carried name is skipped', () => {
+test('/clear gives no parent, /compact does even after a /resume, and a carried name is shown', () => {
   const df = (id: string, ...entries: [string, string][]) =>
     JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: entries.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
   const cleared = df('clr', ['br', 'clear'], ['root', 'resume'], ['root', 'branch'], ['root', 'fork'])
@@ -192,7 +192,7 @@ test('/clear gives no parent, /compact does even after a /resume, and a carried 
   // A branch whose list holds a /resume was written by that /resume, not by /branch
   expect(edgeFromTranscript(df('s', ['root', 'branch'], ['root', 'resume']), 's', 0)).toBe(null)
   const text = cleared + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"clr"}\n'
-  expect(namesFromTranscript(text, 'clr', parseTitleFile('{"customTitle":"branch-1","by":"carried"}')).customTitle).toBe(undefined)
+  expect(namesFromTranscript(text, 'clr', parseTitleFile('{"customTitle":"branch-1","by":"carried"}')).customTitle).toBe('branch-1')
 })
 
 test('a large transcript keeps only the lines the mod reads after its first chunk', () => {
