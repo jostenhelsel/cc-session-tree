@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, planBurn } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -235,4 +235,18 @@ test('with no derived-from record, the last forkedFrom gives a /branch parent', 
   // A large transcript's later chunks keep one forkedFrom, alone
   expect(lastForkedFrom(linesWorthKeeping(text))).toBe('par')
   expect(linesWorthKeeping(text).split('\n')).toEqual(['{"forkedFrom":{"sessionId":"par"}}'])
+})
+
+test('/tree burn drops live links and live names in this folder, and keeps the rest', () => {
+  const entries = [
+    { key: edgeKey('a'), value: { child: 'a', parent: 'p', kind: 'branch', at: 1 } },
+    { key: edgeKey('b'), value: { child: 'b', parent: 'p', kind: 'branch', at: 1, source: 'transcript' } },
+    { key: edgeKey('x'), value: { child: 'x', parent: 'p', kind: 'fork', at: 1 } },
+    { key: sessionKey('a'), value: { id: 'a', renamedTo: 'Live', branchName: 'br', aiTitle: 'Read' } },
+    { key: sessionKey('b'), value: { id: 'b', aiTitle: 'Read' } },
+    { key: agentKey('a', 'ag'), value: { id: 'ag', sessionId: 'a' } },
+  ]
+  const { remove, rewrite } = planBurn(entries, (id) => id !== 'x')
+  expect(remove).toEqual([edgeKey('a')])
+  expect(rewrite).toEqual([{ key: sessionKey('a'), value: { id: 'a', aiTitle: 'Read' } }])
 })

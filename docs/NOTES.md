@@ -25,6 +25,8 @@ Several signals say where a session came from. For each session the mod takes th
 
 After that, `indexRecords` drops any link that would make a loop, and ignores /clear links stored by older versions.
 
+`/tree rescan` re-reads transcripts but never replaces step 1. `/tree burn` (Dec 18) is the reset: for this folder's sessions it deletes live links and the live-only names (`renamedTo`, `branchName`), keeps subagent records (nothing on disk rebuilds them yet), then rescans. It shows the counts first and only acts on `/tree burn confirm`. A live /fork link whose transcript has no `derived-from` record is lost.
+
 **How it's drawn**
 
 - A chain of /compact links folds into one node: the glyph of where the chain started, a `⤓n` count, and Enter resumes the newest session.

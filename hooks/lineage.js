@@ -385,6 +385,28 @@ export function linesWorthKeeping(text) {
   return kept.join('\n')
 }
 
+// What `/tree burn` changes for the sessions `inFolder(id)` accepts: links the
+// mod saw live (no `source`) are deleted, and the names it saw live
+// (renamedTo, branchName) are dropped from session records. Links and names
+// read from transcripts, and subagent records, are kept; a rescan then
+// rebuilds the rest. Returns { remove: [key], rewrite: [{ key, value }] }.
+export const LIVE_NAME_FIELDS = ['renamedTo', 'branchName']
+
+export function planBurn(entries, inFolder) {
+  const remove = []
+  const rewrite = []
+  for (const { key, value } of entries) {
+    if (!value || typeof value !== 'object') continue
+    if (key.startsWith(PREFIX.edge) && value.source === undefined && inFolder(value.child)) remove.push(key)
+    else if (key.startsWith(PREFIX.session) && inFolder(value.id) && LIVE_NAME_FIELDS.some((f) => value[f] !== undefined)) {
+      const kept = { ...value }
+      for (const f of LIVE_NAME_FIELDS) delete kept[f]
+      rewrite.push({ key, value: kept })
+    }
+  }
+  return { remove, rewrite }
+}
+
 // Whether a backfilled edge may be stored over what's already there.
 // The mod's own edges (seen live) always win over ones read from transcripts.
 export function shouldStoreBackfill(existing, edge) {

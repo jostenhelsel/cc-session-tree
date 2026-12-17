@@ -1,14 +1,16 @@
 // session-tree: a pane that shows Claude Code sessions as a tree.
 //
-// How lineage is detected (see README "How parent/child links are found"):
+// How lineage is detected (see docs/NOTES.md "How the tree is built"):
 //   - /branch, /compact   -> the `session.load` event, which fires when this process
 //                            swaps conversations. We read the old id before next(e)
 //                            and the new id after, and use the slash command we saw
 //                            just before (`command.run`) to name the kind of swap.
 //   - /fork (agent view)  -> `command.run` for `fork`: the new background session's
 //                            id is parsed from the command's confirmation text.
-//   - older sessions      -> `derived-from` records in this project's transcript
-//                            files, read once per process (and on /tree rescan).
+//   - older sessions      -> `derived-from` records (then `forkedFrom`) in this
+//                            project's transcript files, read once per process
+//                            (and on /tree rescan). /tree burn forgets what was
+//                            seen live for this folder and reads them again.
 //   - subagents, /subtask,
 //     forked subagents    -> `agent.spawn` (stored), plus `$.agent.list()` (live
 //                            status and parentId) when drawing.
@@ -43,6 +45,7 @@ import {
   isOrphan,
   TRANSCRIPT_CHUNK,
   linesWorthKeeping,
+  planBurn,
 } from './lineage.js'
 
 const PANE = 'session-tree'
@@ -117,6 +120,30 @@ async function readTranscript($, path, size) {
   }
   if (carry) parts.push(linesWorthKeeping(carry))
   return parts.join('\n')
+}
+
+// /tree burn: forget the links and names the mod saw live for this folder's
+// sessions, then rebuild from transcripts. Without `apply`, only counts.
+async function burn($, apply) {
+  const info = await $.session.info()
+  const cwd = await $.session.cwd()
+  const here = new Set()
+  if (info.transcriptPath) {
+    const dir = info.transcriptPath.slice(0, info.transcriptPath.lastIndexOf('/'))
+    for (const e of await $.fs.list(dir)) if (e.kind === 'file' && e.name.endsWith('.jsonl')) here.add(e.name.slice(0, -'.jsonl'.length))
+  }
+  const entries = []
+  for (const key of await $.store.keys()) {
+    if (key.startsWith(PREFIX.edge) || key.startsWith(PREFIX.session)) entries.push({ key, value: await $.store.get(key) })
+  }
+  for (const { key, value } of entries) if (key.startsWith(PREFIX.session) && value?.cwd === cwd) here.add(value.id)
+  const plan = planBurn(entries, (id) => here.has(id))
+  if (!apply) return plan
+  for (const key of plan.remove) await $.store.delete(key)
+  for (const { key, value } of plan.rewrite) await $.store.set(key, value)
+  await backfill($, true)
+  $.ui.invalidate('ui.render')
+  return plan
 }
 
 async function backfill($, force) {
@@ -284,6 +311,13 @@ export function register(on) {
     if (e.command === 'tree') {
       const args = e.args.trim()
       const words = args.split(/\s+/)
+      if (words.includes('burn')) {
+        const apply = words.includes('confirm')
+        const { remove, rewrite } = await burn($, apply)
+        const what = remove.length + ' link' + (remove.length === 1 ? '' : 's') + ' and ' + rewrite.length + ' name' + (rewrite.length === 1 ? '' : 's') + ' the mod saw live in this folder'
+        if (apply) return { text: 'Session tree: forgot ' + what + ', then read every transcript again. Subagents are kept.' }
+        return { text: 'Session tree: this forgets ' + what + ' and rebuilds the tree from transcripts. Subagents are kept. A /fork link whose transcript has no derived-from record won\'t come back. Run /tree burn confirm to go ahead.' }
+      }
       if (words.includes('rescan')) {
         const added = await backfill($, true)
         $.ui.invalidate('ui.render')
