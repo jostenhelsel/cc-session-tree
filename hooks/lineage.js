@@ -260,6 +260,12 @@ export function titleFrom(text, max = 48) {
 // view), "compact" or "clear". A first record that already holds a "resume"
 // was written by a later /resume, and a "fork" entry is that mark on the
 // original, so neither gives a parent.
+//
+// /clear and /compact are the exception (seen Dec 18): the new session's
+// first record puts its own entry first ("clear" from the session it was
+// cleared from) and then copies that session's history, /resumes included.
+// So a first entry via "clear" or "compact" is the parent even when the
+// list holds a "resume".
 const NOT_A_PARENT = new Set(['fork', 'resume'])
 
 // Map a `via` value to one of our edge kinds
@@ -301,7 +307,8 @@ export function edgeFromTranscript(text, fileSessionId, at) {
     if (child !== fileSessionId) continue
     const first = rec.parents[0]
     if (!first || first.id === child) return null
-    if (rec.parents.some((p) => p.via === 'resume')) return null
+    const ownsList = first.via === 'clear' || first.via === 'compact'
+    if (!ownsList && rec.parents.some((p) => p.via === 'resume')) return null
     if (NOT_A_PARENT.has(first.via)) return null
     return { child, parent: first.id, kind: kindFromVia(first.via), at, source: 'transcript' }
   }
@@ -366,12 +373,13 @@ export function namesFromTranscript(text, fileSessionId, titleFile) {
   // Claude Code copies a branch's custom title onto the original when you
   // /resume the original from the branch. Its <session-id>/custom-title.json
   // says who set the title: "user" for /branch or /rename, "peer" when it was
-  // copied from another session. Without that file, trust a custom title only
-  // when this session was made by /branch or was renamed here.
+  // copied from another session, "carried" when /clear kept the old session's
+  // name. Only "user" (or no `by` at all) counts. Without that file, trust a
+  // custom title only when this session was made by /branch or was renamed here.
   const edge = edgeFromTranscript(text, fileSessionId, 0)
   const byFile = titleFile && typeof titleFile.customTitle === 'string' ? titleFile : null
   const ownTitle = byFile
-    ? byFile.by !== 'peer'
+    ? byFile.by === undefined || byFile.by === 'user'
     : fileSessionId === undefined || edge?.kind === 'branch' || /<command-name>\/rename<\/command-name>/.test(text)
   for (const line of String(text).split('\n')) {
     if (!line.startsWith('{')) continue

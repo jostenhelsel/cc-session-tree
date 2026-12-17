@@ -98,6 +98,8 @@ grep -c '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -v ':0$'
 grep -h '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -o '"via":"[a-z_-]*"' | sort | uniq -c
 ```
 
+A session made by /clear (or /compact) is the exception: its first record puts its own entry first (via `clear`) and then copies the old session's history, /resumes included, so a first entry via `clear` or `compact` is its parent even when the list holds a `resume`. /clear also keeps the old session's name, and its `custom-title.json` then says `"by":"carried"`; the mod uses a custom title only when `by` is `"user"`.
+
 ## Session names
 
 Each row shows the best name the mod knows, falling back to the first 8 characters of the session id:

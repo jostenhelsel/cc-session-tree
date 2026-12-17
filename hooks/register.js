@@ -96,7 +96,7 @@ async function buildRows($, { ids = showIds } = {}) {
 // the mod was installed (or from the shell) their parent, and title lines give
 // every session its name. Only files that changed since the last scan are read
 // again; SCAN_VERSION makes older scans count as unread.
-const SCAN_VERSION = 3
+const SCAN_VERSION = 4
 async function backfill($, force) {
   const info = await $.session.info()
   if (!info.transcriptPath) return 0

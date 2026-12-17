@@ -177,3 +177,14 @@ test('ids swap names for short ids, and a lone session is an orphan', () => {
   expect(isOrphan(tree)).toBe(false)
   expect(isOrphan(buildTree('cccccccc3333', records))).toBe(true)
 })
+
+test('/clear gives its session a parent even after a /resume, and its carried name is skipped', () => {
+  const df = (id: string, ...entries: [string, string][]) =>
+    JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: entries.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
+  const cleared = df('clr', ['br', 'clear'], ['root', 'resume'], ['root', 'branch'], ['root', 'fork'])
+  expect(edgeFromTranscript(cleared, 'clr', 0)).toMatchObject({ child: 'clr', parent: 'br', kind: 'clear' })
+  // A branch whose list holds a /resume was written by that /resume, not by /branch
+  expect(edgeFromTranscript(df('s', ['root', 'branch'], ['root', 'resume']), 's', 0)).toBe(null)
+  const text = cleared + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"clr"}\n'
+  expect(namesFromTranscript(text, 'clr', parseTitleFile('{"customTitle":"branch-1","by":"carried"}')).customTitle).toBe(undefined)
+})
