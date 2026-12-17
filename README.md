@@ -38,12 +38,27 @@ claude --plugin-dir .       # start a session with the mod loaded
 In that session:
 
 1. Send a prompt or two (the first prompt names the session).
-2. Run `/branch try-something`, then `/tree`. A pane opens with the two sessions linked.
+2. Run `/branch try-something`, then `/tree`, or press Shift+Left (or Alt/Opt+Left) on an empty prompt. A pane opens with the two sessions linked.
 3. Ask Claude to use a subagent, or run `/subtask ...`, and watch it appear under the session.
 4. `/tree all` shows every tree in this folder. `/tree text` prints the tree into the transcript.
-5. Press Esc to close the pane.
+5. In the pane, move with Up/Down and press Enter on another session to switch to it, or on a running subagent to open its transcript.
+6. Press Esc to close the pane.
 
 Edits to `hooks/*.js` hot-reload while a `--plugin-dir` session is open. Claude Code also writes type declarations for your exact version into `.claude-plugin/types/` (ignored by git), which your editor can use for autocomplete.
+
+## Agent view, shortcut keys and switching
+
+What the Claude Code docs and type declarations (2.1.351) say, and what is still a guess:
+
+| Question | Answer | Confirmed? |
+| :- | :- | :- |
+| Where are sessions stored? | `~/.claude/projects/<project>/<session-id>.jsonl`, one JSON object per line, where `<project>` is the working directory with non-alphanumerics turned into `-`. Kept 30 days by default (`cleanupPeriodDays`). Subagents' transcripts sit in a `subagents/` folder beside it. `$.session.info()` gives the current one's path. | Yes, docs. The docs also say the line format is internal and changes between versions. |
+| Do transcripts record a parent? | Not documented. That's why this mod keeps its own links in `$.store`. | No. A backfill would have to look for a field ourselves. |
+| Can a mod bind Shift+Left or Alt/Opt+Left? | Yes, with a `ui.key` hook on the `Prompt`. Not calling `next` takes the key, and `$.ui.open` called before `next` counts as your own input, so the pane gets focus. | Yes, types. Whether a terminal reports Alt/Opt+Left as `meta+left` (some send Meta+B) is a guess to test. |
+| Can it change plain Left, the agent view shortcut? | Probably not reliably. `ui.key` isn't raised for some engine-handled keys, and the docs don't say whether `leftArrowOpensAgents` is one. You can turn that shortcut off in `/config` (`← opens agents`). | Guess. |
+| Can a mod replace or redraw agent view itself? | No render site for it. The closest is `AgentRow`, which redraws rows in the subagent panel under the prompt, not agent view's session list. | Yes, types (no such site in `RenderComponent`). |
+| Can a mod switch sessions? | Yes. `$.session.load({ id })` resumes a saved session of this project in this terminal, the same swap `/resume` does. It rejects during a turn, a dialog, or outside the terminal. `$.ui.view({ agentId })` shows a subagent's transcript, but only in answer to your own input, such as a press. | Yes, types. |
+| Can it switch into a `/fork` background session? | `$.session.load` would resume its transcript here. If that background session is still running elsewhere, two processes might write one session. Attaching from agent view is the safe way for now. | Guess, needs testing. |
 
 ## Layout
 
@@ -77,10 +92,11 @@ Records live in `$.store`, which every local session that loads the mod shares (
 
 1. **`/fork` ids.** Parsing the session id from `/fork`'s output text is fragile. Is there a structured field for it, or does the new session's `classic.SessionStart` (`source: 'fork'`) carry anything that points back to its parent?
 2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
-3. **Sessions made without the mod.** Anything created before the mod was installed, or with `claude --resume <id> --fork-session` from the shell, has no edge. Could the tree be backfilled by reading transcripts in `~/.claude/projects/`? Forked transcripts get new message UUIDs, so matching on them may not work.
+3. **Sessions made without the mod.** Anything created before the mod was installed, or with `claude --resume <id> --fork-session` from the shell, has no edge. The transcripts are in `~/.claude/projects/<project>/` and `$.fs` can read them, but their format is internal, and forked transcripts get new message UUIDs, so matching on them may not work.
 4. **Are subtasks fully trackable?** `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
 5. **Should `/clear` count as lineage?** It's shown dimmed now. It could be hidden, or made a setting with `userConfig`.
-6. **Navigation.** A row could be a button that resumes that session with `$.session.load({ id })`. That swaps the conversation, so it should ask first.
+6. **Navigation.** Rows are now buttons that switch with `$.session.load({ id })`. Should Enter ask first, and what should happen for a `/fork` session that's still running in the background?
 7. **Growth.** `$.store` is capped at 4 MiB. Records for sessions that Claude Code has cleaned up (`cleanupPeriodDays`) should be pruned.
 8. **Drawing cost.** The pane reads every stored key on each redraw. That's fine for a skeleton; a cache refreshed on change would be better.
-9. **Other apps.** The pane uses only `Box` and `Text`, which every app draws, but it hasn't been checked in the Desktop app or VS Code.
+9. **Other apps.** The pane uses `Box`, `Text` and plain `Button`s, which every app draws, but it hasn't been checked in the Desktop app or VS Code. Shortcut keys are terminal-only.
+10. **Enriching agent view.** Agent view can't be redrawn, so this pane sits beside it rather than replacing it. If you turn off `← opens agents`, could plain Left on an empty prompt open this pane instead? Worth a test.

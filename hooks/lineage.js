@@ -146,6 +146,7 @@ export function buildTree(rootId, { sessions, parentOf, agents }, { currentId, l
         .map((a) => ({
           type: 'agent',
           id: a.id,
+          sessionId,
           kind: a.isFork ? 'forkAgent' : 'agent',
           label: a.description || a.type || shortId(a.id),
           detail: a.type,
@@ -168,6 +169,8 @@ export function flatten(node, prefix = '', isLast = true, isRoot = true) {
       type: node.type,
       kind: node.kind,
       isCurrent: node.isCurrent,
+      sessionId: node.sessionId,
+      isLive: node.status !== undefined,
       prefix: prefix + branch,
       text: GLYPH[node.kind] + ' ' + node.label + (node.status ? ' (' + node.status + ')' : ''),
     },

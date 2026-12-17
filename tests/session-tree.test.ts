@@ -72,3 +72,24 @@ test('the pane draws the current session in bold', async ($, on) => {
   const row = await ui.find({ type: 'Text', text: /Main/ })
   expect(row?.props.bold).toBe(true)
 })
+
+test('pressing another session in the pane switches to it', async ($, on) => {
+  const saved = new Map<string, unknown>([
+    ['session:p', { id: 'p', title: 'Main', cwd: '/work' }],
+    ['session:c', { id: 'c', title: 'Side quest', cwd: '/work' }],
+    ['edge:c', { child: 'c', parent: 'p', kind: 'branch', at: 1 }],
+  ])
+  const session = { id: 'c' }
+  stubSession(on, saved, session)
+  const loaded: string[] = []
+  // Claude Code's own swap: bind the session asked for
+  on('session.load', ($, e) => {
+    loaded.push(e.id)
+    session.id = e.id
+    return { id: e.id }
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'session:p' })
+  expect(loaded).toEqual(['p'])
+})

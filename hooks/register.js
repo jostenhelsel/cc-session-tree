@@ -11,6 +11,12 @@
 //     forked subagents    -> `agent.spawn` (stored), plus `$.agent.list()` (live
 //                            status and parentId) when drawing.
 //
+// Opening and moving around:
+//   - Shift+Left or Alt/Opt+Left on an empty prompt opens the pane (`ui.key`).
+//   - Pressing a session row switches to it with `$.session.load({ id })`, the
+//     same swap /resume does. Pressing a live subagent row opens its transcript
+//     with `$.ui.view({ agentId })`.
+//
 // Everything is kept in $.store, one key per record, so every local session
 // that loads the mod sees the same tree.
 
@@ -77,6 +83,40 @@ async function noteSession($, id, fields) {
   await $.store.set(sessionKey(id), { id, cwd, startedAt: Date.now(), ...held, ...fields })
 }
 
+// Open the pane. Called from a command or a key, both of which count as the
+// person's own input, so the pane can take keyboard focus.
+async function openPane($) {
+  await $.ui.open({ id: PANE, title: 'Session tree', focus: true, closeOnEscape: true })
+}
+
+// Shift+Left or Alt/Opt+Left at the prompt: open the pane, but only when the
+// prompt is empty, so the keys still move the cursor while you type.
+async function openFromKey($, e, next) {
+  const box = await $.prompt.read()
+  if (box.text !== '') return next(e)
+  showAll = false
+  await openPane($)
+  // No next: the key is ours and goes no further
+  return {}
+}
+
+// Switch this terminal to another saved session, as /resume would
+async function switchTo($, id) {
+  try {
+    const result = await $.session.load({ id })
+    if (result.skip) $.ui.toast('Session tree: ' + result.skip)
+  } catch (err) {
+    // Rejects during a turn or a dialog, or outside the terminal
+    $.ui.toast('Session tree: can\'t switch right now (' + String(err?.message ?? err) + ')')
+  }
+}
+
+// Show a subagent's transcript in the main view, as the tasks list does
+async function viewAgent($, agentId) {
+  const shown = await $.ui.view({ agentId })
+  if (shown.deny) $.ui.toast('Session tree: ' + shown.deny)
+}
+
 // If one of our observers fails, let the event go on as if we weren't here.
 // next(e) after a call returns what it already returned.
 function passOn($, e, next) {
@@ -113,7 +153,7 @@ export function register(on) {
       if (args.split(/\s+/).includes('text') || surfaces.length === 0) {
         return { text: formatText(await buildRows($)) }
       }
-      await $.ui.open({ id: PANE, title: 'Session tree', focus: true, closeOnEscape: true })
+      await openPane($)
       return {}
     }
 
@@ -177,31 +217,49 @@ export function register(on) {
     return result
   }).catch(passOn)
 
+  // Shift+Left or Alt/Opt+Left on an empty prompt opens the tree. Terminals send
+  // Alt/Opt+Left in different ways (some as Meta+B), so both are guesses to test.
+  on('ui.key', { component: 'Prompt', key: 'left', shift: true }, openFromKey).catch(passOn)
+  on('ui.key', { component: 'Prompt', key: 'left', meta: true }, openFromKey).catch(passOn)
+
   // An agent finishing changes its status, so redraw
   on('turn.complete', async ($, e, next) => {
     if (e.agentId !== undefined) $.ui.invalidate('ui.render')
     return next(e)
   })
 
-  // Draw the pane
+  // Draw the pane. Other sessions and live subagents are buttons: Up/Down to
+  // move, Enter to switch. The current session is plain bold text.
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== PANE) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const rows = await buildRows($)
-    const width = e.props?.bodyColumns ?? 80
+    const currentId = await $.session.id()
+    const width = Math.max(10, e.props?.bodyColumns ?? 80)
+    const line = (row) => (row.prefix + row.text).slice(0, width)
     return Box({
       flexDirection: 'column',
       children: [
-        ...rows.map((row) =>
-          Text({
+        ...rows.map((row) => {
+          if (row.type === 'session' && !row.isCurrent) {
+            return Button({ key: 'session:' + row.id, label: line(row), plain: true, onPress: () => switchTo($, row.id) })
+          }
+          if (row.type === 'agent' && row.sessionId === currentId && row.isLive) {
+            return Button({ key: 'agent:' + row.id, label: line(row), plain: true, onPress: () => viewAgent($, row.id) })
+          }
+          return Text({
+            key: 'row:' + row.id,
             wrap: 'truncate-end',
             bold: row.isCurrent,
             dimColor: row.type === 'agent' || row.kind === 'clear',
-            children: [(row.prefix + row.text).slice(0, Math.max(10, width))],
-          }),
-        ),
+            children: [line(row)],
+          })
+        }),
         Text({ children: [' '] }),
-        Text({ dimColor: true, children: [showAll ? 'All trees in this folder · Esc closes' : 'This tree · /tree all for every tree · Esc closes'] }),
+        Text({
+          dimColor: true,
+          children: [(showAll ? 'All trees in this folder' : 'This tree · /tree all for every tree') + ' · Enter switches · Esc closes'],
+        }),
       ],
     })
   })
