@@ -70,9 +70,9 @@ A session made by /clear writes its first record differently (seen Dec 18): its 
 Each row shows the best name the mod knows, falling back to the first 8 characters of the session id:
 
 1. **`/rename` name:** seen live through `command.run`, and read from the transcript's `custom-title` line (`customTitle` field).
-2. **`/branch` or `/fork` name:** the text typed after the command.
+2. **`/branch` name:** the text typed after `/branch [name]`. The text after `/fork [prompt]` is the copy's first prompt, not a name, so it only counts as one (step 4).
 3. **Generated title:** the transcript's `ai-title` line (`aiTitle` field), then an older `summary` line.
-4. **First prompt:** the first line of the first prompt a person typed.
+4. **First prompt:** the first line of the first prompt a person typed, or the prompt given to `/fork`.
 
 The transcript line types and field names are read from the Claude Code 2.1.351 program (`custom-title`/`customTitle`, `ai-title`/`aiTitle`); they aren't documented, so the parser skips anything it doesn't recognise. Transcripts are re-read each time the tree opens, but only files that changed since the last read, so after the first open that's usually just the current session's file. Since every transcript in the project now gets a name, `/tree all` lists every session in the folder, not just those with a known parent.
 
@@ -99,7 +99,7 @@ Records live in `$.store`, which every local session that loads the mod shares (
 1. **`/fork` ids.** Parsing the session id from `/fork`'s output text is fragile. Is there a structured field for it, or does the new session's `classic.SessionStart` (`source: 'fork'`) carry anything that points back to its parent?
 2. **Event order.** Does `classic.SessionStart` fire inside `session.load`'s `next(e)` or after it? If the mod needs it, that hook gives a firmer answer for "was this a branch" than remembering the last slash command.
 3. **Sessions made without the mod.** Now backfilled from `derived-from` records, which aren't documented and may change. Sessions with no such record still have no parent. The first scan reads every transcript in the project in full, which may be slow for a big folder. `$.fs.read` refuses anything over 4 MiB in one call, so larger transcripts are read in 4 MiB ranges, keeping the first range whole and only derived-from, title, summary and /rename lines after it (Dec 18, after a real 4 MiB+ transcript stopped the scan). The record doesn't reliably sit near the top: after a /branch it follows the copied conversation. Session names now come from the same read (see "Session names").
-4. **Are subtasks fully trackable?** `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
+4. **Are subtasks fully trackable?** The commands page says `/subtask <task>` spawns a forked subagent (so ⇢), and `/fork` does too when agent view is off. `/subtask` and `/btw`'s fork raise `agent.spawn` with an empty `tool_use_id`, so they should show. Workflow agents are not in `$.agent.list()`, and a fork the engine starts by itself (to answer a Slack thread, say) raises no event.
 5. **`/clear` and the live hooks.** Settled Dec 18: `/clear` isn't lineage. Still open: in a Dec 18 test the mod didn't record a `/clear` live, so Claude Code may not tell mods about `/clear` (or `/compact`) through `command.run`. Transcripts cover `/compact` either way.
 6. **Navigation.** Rows are now buttons that switch with `$.session.load({ id })`. Should Enter ask first, and what should happen for a `/fork` session that's still running in the background?
 7. **Growth.** `$.store` is capped at 4 MiB. Records for sessions that Claude Code has cleaned up (`cleanupPeriodDays`) should be pruned.

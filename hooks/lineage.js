@@ -378,7 +378,7 @@ export function shouldStoreBackfill(existing, edge) {
 // The name a session row shows: the best one known, else the short id.
 //   customTitle  set with /rename or /branch, read from the transcript
 //   renamedTo    a /rename the mod saw live, until the transcript is read again
-//   branchName   typed after /branch or /fork
+//   branchName   typed after /branch (`/branch [name]`)
 //   aiTitle      the title Claude Code generates for a session
 //   summary      an older kind of generated title
 //   title        what earlier versions of this mod stored

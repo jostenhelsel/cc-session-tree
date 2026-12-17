@@ -318,8 +318,10 @@ export function register(on) {
       const child = findSessionId(result?.text, parent)
       if (child) {
         await $.store.set(edgeKey(child), { child, parent, kind: 'fork', at: Date.now() })
+        // `/fork [prompt]`: the text is the copy's first prompt, not a name, so it
+        // ranks below a generated title (see NAME_ORDER).
         const args = e.args.trim()
-        await $.store.set(sessionKey(child), { id: child, cwd: await $.session.cwd(), startedAt: Date.now(), branchName: args ? titleFrom(args) : undefined })
+        await $.store.set(sessionKey(child), { id: child, cwd: await $.session.cwd(), startedAt: Date.now(), prompt: args ? titleFrom(args) : undefined })
         $.ui.invalidate('ui.render')
       }
       return result
