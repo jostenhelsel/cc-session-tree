@@ -65,6 +65,18 @@ grep -h '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -o '"via":"[a-z_-]*
 
 A session made by /clear writes its first record differently (seen Dec 18): its own entry comes first (via `clear`), then a copy of the old session's history, /resumes included. The mod assumes /compact does the same, so a first entry via `compact` is the parent even when the list holds a `resume`. **/clear gives no parent** (decided Dec 18): it carries no context over, and the tree is about where context came from, so a cleared session starts its own tree (and `o` hides it while it has no children). Links an older version stored for /clear are ignored. **/compact chains fold into one node** (decided Dec 18): compaction is linear, so the tree keeps the chain's starting glyph, adds a `⤓n` count, takes a name someone gave a later session (else the first's), and Enter resumes the newest session. Branches from any session in the chain hang under that node. /branch and /fork share the ⑂ glyph (decided Dec 18): both copy the parent's whole context, so the tree doesn't tell them apart; the stored `kind` still does. /clear also keeps the old session's name, and its `custom-title.json` then says `"by":"carried"`; the mod uses a custom title only when `by` is `"user"`.
 
+### Other lineage signals (leads, Dec 18)
+
+Third-party trackers that diff Claude Code's bundle or document its transcript format (Core Directive changelogs, Clawdipedia's transcript-format page, Harness Notes) report more than the mod uses. What Josten's Dec 17 test transcripts confirm is marked **seen**; the rest is unverified.
+
+- **`derived-from` may be gated.** Clawdipedia says it's written only when a feature flag and an org policy (`allow_data_flow`) allow it; Core Directive dates it to 2.1.323. If so, sessions with no record may be expected, not a mod bug.
+- **`forkedFrom: {sessionId, messageUuid}`** on copied entries. **Seen** on every copied entry of the /branch session, pointing at its parent; not seen on the two /fork sessions. A possible fallback parent for /branch when `derived-from` is missing. Unchecked whether /clear or /compact copies carry it, so it isn't used (it could turn /clear back into a link).
+- **`continued-in: {continuedInSessionId}`.** **Seen** once, in the /branch session, pointing at a session that wasn't in the test set. Which command writes it is unknown.
+- **`agent-name: {agentName}`.** **Seen**: the name agent view shows. It is not a better name source: the original session also carried `branch-1` after /resume, the same bleed `custom-title` has (issue #80906).
+- **`fork-context-ref: {agentId, parentSessionId, parentLastUuid, contextLength}`**: a forked agent's pointer to its parent (Clawdipedia). Not seen yet; would let `/subtask` runs be backfilled from disk.
+- **Workflow agents** reportedly keep transcripts in `subagents/workflows/<run-id>/` with a `journal.jsonl`; subagent metadata may carry `agentType`, `toolUseId`, `spawnDepth` and `isFork`.
+- `derived-from` may also carry a `started` field and a `via` of `import`. Not seen.
+
 ## Session names
 
 Each row shows the best name the mod knows, falling back to the first 8 characters of the session id:
