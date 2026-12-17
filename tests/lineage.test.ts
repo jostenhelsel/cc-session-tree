@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -47,12 +47,12 @@ test('finds the new session id in /fork output', () => {
 // A derived-from line as Claude Code writes it (from a real transcript; also in fixtures/)
 const DERIVED_FROM = '{"type":"derived-from","v":1,"sessionId":"0844a5c7-2ce1-45cd-ae54-5986f7e3ae75","sessions":[{"type":"claude_code_session","id":"94c7ea2a-b656-463a-bdd9-31ffb91eeeb8","via":"compact"},{"type":"claude_code_session","id":"94c7ea2a-b656-463a-bdd9-31ffb91eeeb8","via":"fork"}]}'
 
-test('a derived-from record gives the session its parent, preferring fork over compact', () => {
+test("a derived-from record's first entry gives the session its parent", () => {
   const text = ['{"type":"user"}', DERIVED_FROM, '{not json', ''].join('\n')
-  expect(edgeFromTranscript(text, 'file-name-id', 7)).toEqual({
+  expect(edgeFromTranscript(text, '0844a5c7-2ce1-45cd-ae54-5986f7e3ae75', 7)).toEqual({
     child: '0844a5c7-2ce1-45cd-ae54-5986f7e3ae75',
     parent: '94c7ea2a-b656-463a-bdd9-31ffb91eeeb8',
-    kind: 'fork',
+    kind: 'compact',
     at: 7,
     source: 'transcript',
   })
@@ -120,4 +120,47 @@ test('two links pointing opposite ways show one tree, keeping the live link', ()
   expect(records.parentOf.has('a')).toBe(false)
   expect(rootOf('b', records.parentOf)).toBe('a')
   expect(rootOf('a', records.parentOf)).toBe('a')
+})
+
+// Shapes from a real /branch, /fork and /resume test (Dec 18), ids shortened
+const df = (id: string, ...sessions: [string, string][]) =>
+  JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: sessions.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
+
+test('only the first derived-from record says where a session came from', () => {
+  // The branch: made by /branch, then its list grows as sessions are resumed
+  const branch = [df('br', ['orig', 'branch']), df('br', ['orig', 'branch'], ['orig', 'fork'], ['orig', 'resume'])].join('\n')
+  expect(edgeFromTranscript(branch, 'br', 1)).toMatchObject({ parent: 'orig', kind: 'branch' })
+  // A /fork from agent view
+  expect(edgeFromTranscript(df('bg', ['orig', 'background']), 'bg', 1)).toMatchObject({ parent: 'orig', kind: 'fork' })
+  // The original, resumed after the branch, is marked "fork" of it: not a parent
+  expect(edgeFromTranscript([df('orig', ['br', 'fork']), df('orig', ['br', 'fork'], ['bg', 'resume'])].join('\n'), 'orig', 1)).toBe(null)
+  // A new session whose first record came from a /resume merging another's list
+  expect(edgeFromTranscript(df('new', ['orig', 'branch'], ['orig', 'fork'], ['br', 'resume']), 'new', 1)).toBe(null)
+})
+
+test("a custom title copied onto the original by /resume isn't its name", () => {
+  const original = [
+    '{"type":"user","message":{"role":"user","content":"Hi there"}}',
+    df('orig', ['br', 'fork']),
+    '{"type":"custom-title","customTitle":"branch-1","sessionId":"orig"}',
+    '{"type":"ai-title","aiTitle":"Session tree test","sessionId":"orig"}',
+  ].join('\n')
+  expect(namesFromTranscript(original, 'orig')).toEqual({ prompt: 'Hi there', aiTitle: 'Session tree test' })
+  // The branch keeps its name, and so does a session renamed with /rename
+  expect(namesFromTranscript(df('br', ['orig', 'branch']) + '\n{"type":"custom-title","customTitle":"branch-1","sessionId":"br"}', 'br')).toEqual({ customTitle: 'branch-1' })
+  const renamed = '{"type":"system","content":"<command-name>/rename</command-name>"}\n{"type":"custom-title","customTitle":"Mine","sessionId":"r"}'
+  expect(namesFromTranscript(renamed, 'r')).toEqual({ customTitle: 'Mine' })
+})
+
+test("a /fork session's generated title drops its parent's title", () => {
+  expect(sessionLabel({ aiTitle: 'Session tree test \u2442 this is the first fork' }, 'x')).toBe('this is the first fork')
+})
+
+test("the custom-title.json file decides whose a custom title is", () => {
+  const text = '{"type":"custom-title","customTitle":"branch-1","sessionId":"orig"}'
+  // Copied from the branch: by "peer", so not this session's name
+  expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"branch-1","by":"peer","at":"2026-12-17T20:07:01.394Z"}'))).toEqual({})
+  // Set here: by "user", and the file's title is the latest
+  expect(namesFromTranscript(text, 'orig', parseTitleFile('{"customTitle":"Renamed","by":"user","at":"2026-12-17T20:02:12.074Z"}'))).toEqual({ customTitle: 'Renamed' })
+  expect(parseTitleFile('not json')).toBe(null)
 })

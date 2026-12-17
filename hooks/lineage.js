@@ -5,7 +5,7 @@
 // (one key per record, so two sessions writing at once don't overwrite each other):
 //
 //   session:<id>            { id, cwd, startedAt, customTitle?, branchName?, aiTitle?,
-//                             summary?, prompt?, title? (older records) }
+//                             renamedTo?, summary?, prompt?, title? (older records) }
 //                           The row shows the best name it has, see sessionLabel.
 //   edge:<childId>          { child, parent, kind, at, source? }
 //                           kind: 'branch' | 'fork' | 'clear' | 'compact' | 'derived'
@@ -244,12 +244,21 @@ export function titleFrom(text, max = 48) {
 // We read it defensively: unknown versions, fields and `via` values are kept
 // or ignored, never fatal.
 
-// Which `via` wins when a record names the same parent more than once.
-// A fork or branch says more about where a session came from than a compaction.
-const VIA_RANK = { fork: 5, branch: 4, clear: 3, compact: 2 }
+// What the records mean, from real transcripts (Dec 18): `sessions` is the
+// session's whole history of where its content came from, oldest first, and
+// it grows. A /resume appends the session resumed from (via "resume") and
+// merges in that session's own list, and resuming the original after a
+// /branch marks it "fork" of the branch. So only the first entry of the first
+// record says where a session came from, and only when it was made from
+// another session: via "branch" (/branch), "background" (/fork in agent
+// view), "compact" or "clear". A first record that already holds a "resume"
+// was written by a later /resume, and a "fork" entry is that mark on the
+// original, so neither gives a parent.
+const NOT_A_PARENT = new Set(['fork', 'resume'])
 
 // Map a `via` value to one of our edge kinds
 export function kindFromVia(via) {
+  if (via === 'background') return 'fork'
   if (via === 'fork' || via === 'branch' || via === 'clear' || via === 'compact') return via
   return 'derived'
 }
@@ -275,23 +284,22 @@ export function parseDerivedFrom(line) {
 }
 
 // Read a whole transcript and return the parent edge it records, or null.
-// `fileSessionId` is the file's name without .jsonl, used when a record has no sessionId.
-// A file can hold several derived-from records; the last one wins.
+// `fileSessionId` is the file's name without .jsonl, used when a record has no
+// sessionId. Only the file's first derived-from record counts (see above).
 export function edgeFromTranscript(text, fileSessionId, at) {
-  let found = null
   for (const line of String(text).split('\n')) {
     const rec = parseDerivedFrom(line)
-    if (!rec || rec.parents.length === 0) continue
+    if (!rec) continue
     const child = rec.child ?? fileSessionId
-    // Pick the strongest link to a parent that isn't the session itself
-    let best = null
-    for (const p of rec.parents) {
-      if (p.id === child) continue
-      if (!best || (VIA_RANK[p.via] ?? 1) > (VIA_RANK[best.via] ?? 1)) best = p
-    }
-    if (best) found = { child, parent: best.id, kind: kindFromVia(best.via), at, source: 'transcript' }
+    // A record copied in for another session doesn't describe this one
+    if (child !== fileSessionId) continue
+    const first = rec.parents[0]
+    if (!first || first.id === child) return null
+    if (rec.parents.some((p) => p.via === 'resume')) return null
+    if (NOT_A_PARENT.has(first.via)) return null
+    return { child, parent: first.id, kind: kindFromVia(first.via), at, source: 'transcript' }
   }
-  return found
+  return null
 }
 
 // Whether a backfilled edge may be stored over what's already there.
@@ -304,18 +312,23 @@ export function shouldStoreBackfill(existing, edge) {
 }
 
 // The name a session row shows: the best one known, else the short id.
-//   customTitle  set with /rename (read live or from the transcript)
+//   customTitle  set with /rename or /branch, read from the transcript
+//   renamedTo    a /rename the mod saw live, until the transcript is read again
 //   branchName   typed after /branch or /fork
 //   aiTitle      the title Claude Code generates for a session
 //   summary      an older kind of generated title
 //   title        what earlier versions of this mod stored
 //   prompt       the session's first prompt
-export const NAME_ORDER = ['customTitle', 'branchName', 'aiTitle', 'summary', 'title', 'prompt']
+export const NAME_ORDER = ['customTitle', 'renamedTo', 'branchName', 'aiTitle', 'summary', 'title', 'prompt']
 
 export function sessionLabel(meta, id) {
   for (const field of NAME_ORDER) {
-    const value = meta?.[field]
-    if (typeof value === 'string' && value.trim()) return titleFrom(value)
+    let value = meta?.[field]
+    if (typeof value !== 'string' || !value.trim()) continue
+    // A /fork session's generated title repeats its parent's: "Parent ⑂ prompt".
+    // The tree already shows the parent, so keep the part after the mark.
+    if (field === 'aiTitle' && value.includes(' \u2442 ')) value = value.slice(value.lastIndexOf(' \u2442 ') + 3)
+    if (value.trim()) return titleFrom(value)
   }
   return shortId(id)
 }
@@ -342,8 +355,18 @@ function promptText(rec) {
 // the first prompt a person typed. Fields it can't find are left out.
 // A title line naming another session (copied in by /branch, say) is skipped
 // when `fileSessionId` is given.
-export function namesFromTranscript(text, fileSessionId) {
+export function namesFromTranscript(text, fileSessionId, titleFile) {
   const names = {}
+  // Claude Code copies a branch's custom title onto the original when you
+  // /resume the original from the branch. Its <session-id>/custom-title.json
+  // says who set the title: "user" for /branch or /rename, "peer" when it was
+  // copied from another session. Without that file, trust a custom title only
+  // when this session was made by /branch or was renamed here.
+  const edge = edgeFromTranscript(text, fileSessionId, 0)
+  const byFile = titleFile && typeof titleFile.customTitle === 'string' ? titleFile : null
+  const ownTitle = byFile
+    ? byFile.by !== 'peer'
+    : fileSessionId === undefined || edge?.kind === 'branch' || /<command-name>\/rename<\/command-name>/.test(text)
   for (const line of String(text).split('\n')) {
     if (!line.startsWith('{')) continue
     // Cheap check before parsing: only a few line types matter
@@ -358,7 +381,7 @@ export function namesFromTranscript(text, fileSessionId) {
     if (!rec || typeof rec !== 'object') continue
     const other = fileSessionId !== undefined && typeof rec.sessionId === 'string' && rec.sessionId !== fileSessionId
     if (other && rec.type !== 'user') continue
-    if (rec.type === 'custom-title' && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
+    if (rec.type === 'custom-title' && ownTitle && typeof rec.customTitle === 'string' && rec.customTitle.trim()) {
       names.customTitle = rec.customTitle.trim()
     } else if (rec.type === 'ai-title' && typeof rec.aiTitle === 'string' && rec.aiTitle.trim()) {
       names.aiTitle = rec.aiTitle.trim()
@@ -369,5 +392,17 @@ export function namesFromTranscript(text, fileSessionId) {
       if (typed) names.prompt = titleFrom(typed)
     }
   }
+  // The title file holds the latest title the person set
+  if (byFile && ownTitle && byFile.customTitle.trim()) names.customTitle = byFile.customTitle.trim()
   return names
+}
+
+// Parse a <session-id>/custom-title.json file; null when it isn't one
+export function parseTitleFile(text) {
+  try {
+    const rec = JSON.parse(String(text))
+    return rec && typeof rec === 'object' && typeof rec.customTitle === 'string' ? rec : null
+  } catch {
+    return null
+  }
 }

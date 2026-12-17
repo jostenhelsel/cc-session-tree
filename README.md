@@ -72,11 +72,16 @@ Claude Code writes lines like this into some transcripts in `~/.claude/projects/
 
 The first time the tree opens in a session, the mod reads every `.jsonl` file in the current project's transcript folder (found from `$.session.info().transcriptPath`), turns each `derived-from` record into a parent link marked `source: 'transcript'`, and remembers each file's size and time so it only reads changed files later. `/tree rescan` reads them all again. Links the mod saw happen live always win over backfilled ones.
 
-How each record is read (`hooks/lineage.js`, `edgeFromTranscript`):
+What the records mean, from a real test of `/branch`, `/fork` and `/resume` (Dec 18):
 
-- **Child:** the record's `sessionId`, or the file's name when it has none.
-- **Parent:** the entry with the strongest `via`: `fork`, then `branch`, then `clear`, then `compact`. Any other `via` becomes a `derived` link (`⇠`). Entries whose `type` isn't `claude_code_session` are skipped. Unknown fields and versions are ignored, not rejected.
-- **Several records in one file:** the last one wins.
+- **`sessions` is a history, not a parent list.** It lists where the session's content came from, oldest first, and it grows: each `/resume` appends the session resumed from (`via: "resume"`) and merges in that session's own list.
+- **The first entry of the first record is the parent**, when the session was made from another: `branch` (`/branch`), `background` (`/fork` in agent view, shown as a fork), `compact` or `clear`.
+- **`fork` on the original is not a parent.** Resuming the original after a `/branch` writes a record into the original naming the branch `via: "fork"`. Reading that as a parent made the branch and its original each other's parent, which is why sessions showed up twice.
+- **A first record that already holds a `resume`** was written by a later `/resume` in a fresh session, so it gives no parent either.
+
+How each file is read (`hooks/lineage.js`, `edgeFromTranscript`): only its first `derived-from` record counts; entries whose `type` isn't `claude_code_session` are skipped; unknown `via` values become a `derived` link (`⇠`). A rescan also removes links an earlier version read wrongly.
+
+**Custom titles copied by Claude Code.** In the same test, resuming the original from `branch-1` also gave the original the custom title `branch-1`, in its transcript and in `<session-id>/custom-title.json`. That file says who set the title: `"by":"user"` for `/branch` or `/rename`, `"by":"peer"` when it was copied from another session. The tree ignores a `peer` title, so the original keeps its own name here. `/resume`'s own list will still show both as `branch-1`; that's Claude Code's behaviour, and the mod never writes to its files.
 
 Where it comes from, as far as I could find (Dec 17, 2026):
 
@@ -85,7 +90,7 @@ Where it comes from, as far as I could find (Dec 17, 2026):
 - **The program itself:** the string `derived-from` is in the Claude Code 2.1.351 binary, in the same table as other transcript line types such as `file-history-snapshot`, `ai-title`, `last-prompt`, `content-replacement`, `attribution-snapshot` and `pr-link`. So it's a transcript line type Claude Code writes on purpose, not something another tool added.
 - **Related changelog entries** (none names the record): 2.1.118 "Fixed `/fork` writing the full parent conversation to disk per fork — now writes a pointer and hydrates on read", and 2.1.218 "Fixed fork-session lineage being lost after compaction in headless and SDK sessions". The second fits a record that lists both `compact` and `fork`.
 
-What's inferred, not confirmed: that `sessions` lists parents; what each `via` value means; whether `/branch`, `/clear` or subagents ever write one; and whether there's one record per file or one per event. To check on your machine:
+Still inferred: what `compact` and `clear` records look like (not seen in a test yet), and whether subagents write one. To check on your machine:
 
 ```bash
 grep -c '"derived-from"' ~/.claude/projects/*/*.jsonl | grep -v ':0$'

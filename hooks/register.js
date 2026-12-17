@@ -38,6 +38,7 @@ import {
   sessionKey,
   shouldStoreBackfill,
   namesFromTranscript,
+  parseTitleFile,
   titleFrom,
 } from './lineage.js'
 
@@ -86,26 +87,44 @@ async function buildRows($) {
 // the mod was installed (or from the shell) their parent, and title lines give
 // every session its name. Only files that changed since the last scan are read
 // again; SCAN_VERSION makes older scans count as unread.
-const SCAN_VERSION = 2
+const SCAN_VERSION = 3
 async function backfill($, force) {
   const info = await $.session.info()
   if (!info.transcriptPath) return 0
   const dir = info.transcriptPath.slice(0, info.transcriptPath.lastIndexOf('/'))
   const cwd = await $.session.cwd()
   let added = 0
-  for (const entry of await $.fs.list(dir)) {
+  const listing = await $.fs.list(dir)
+  const folders = new Set(listing.filter((e) => e.kind === 'dir').map((e) => e.name))
+  for (const entry of listing) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.jsonl')) continue
     const id = entry.name.slice(0, -'.jsonl'.length)
     const seen = await $.store.get(scanKey(id))
     if (!force && seen && seen.v === SCAN_VERSION && seen.mtimeMs === entry.mtimeMs && seen.size === entry.size) continue
     const text = await $.fs.read(dir + '/' + entry.name)
-    const names = namesFromTranscript(text, id)
-    // Names read from the file replace older ones, but never the mod's own
-    // /branch name or a /rename it saw live after the file was written
+    // Claude Code keeps who set a session's title beside its transcript
+    let titleFile = null
+    if (folders.has(id) && text.includes('custom-title')) {
+      try {
+        titleFile = parseTitleFile(await $.fs.read(dir + '/' + id + '/custom-title.json'))
+      } catch {
+        // No title file: the transcript alone decides
+      }
+    }
+    const names = namesFromTranscript(text, id, titleFile)
+    // Names read from the file replace older ones. The custom title is always
+    // the file's (or none), so one an earlier scan took wrongly is dropped; a
+    // /rename the mod saw live is kept separately, as renamedTo.
     const held = await $.store.get(sessionKey(id))
-    await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, ...(held?.customTitle && !names.customTitle ? { customTitle: held.customTitle } : {}) })
+    await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, customTitle: names.customTitle })
     const edge = edgeFromTranscript(text, id, entry.mtimeMs)
-    if (edge && shouldStoreBackfill(await $.store.get(edgeKey(edge.child)), edge)) {
+    const stored = await $.store.get(edgeKey(id))
+    // A link an earlier scan read wrongly, which this file no longer gives
+    if (!edge && stored?.source === 'transcript') {
+      await $.store.delete(edgeKey(id))
+      added += 1
+    }
+    if (edge && shouldStoreBackfill(stored, edge)) {
       await $.store.set(edgeKey(edge.child), edge)
       for (const sid of [edge.child, edge.parent]) {
         if (!(await $.store.get(sessionKey(sid)))) await $.store.set(sessionKey(sid), { id: sid, cwd })
@@ -210,7 +229,7 @@ export function register(on) {
       if (words.includes('rescan')) {
         const added = await backfill($, true)
         $.ui.invalidate('ui.render')
-        return { text: 'Session tree: read every transcript in this project, ' + added + ' parent link' + (added === 1 ? '' : 's') + ' added or updated.' }
+        return { text: 'Session tree: read every transcript in this project, ' + added + ' parent link' + (added === 1 ? '' : 's') + ' added, updated or removed.' }
       }
       await backfillOnce($)
       showAll = words.includes('all')
@@ -227,7 +246,7 @@ export function register(on) {
       const result = await next(e)
       const name = e.args.trim()
       if (name) {
-        await noteSession($, await $.session.id(), { customTitle: titleFrom(name) })
+        await noteSession($, await $.session.id(), { renamedTo: titleFrom(name) })
         $.ui.invalidate('ui.render')
       }
       return result
