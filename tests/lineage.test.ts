@@ -237,6 +237,26 @@ test('with no derived-from record, the last forkedFrom gives a /branch parent', 
   expect(linesWorthKeeping(text).split('\n')).toEqual(['{"forkedFrom":{"sessionId":"par"}}'])
 })
 
+test('a /branch of a compacted session is a branch, not another compaction', () => {
+  const rec = (id, sessions) => JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: sessions.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
+  const copied = JSON.stringify({ type: 'user', sessionId: 'br', forkedFrom: { sessionId: 'p1', messageUuid: 'm' } })
+  // p1 is p0 compacted; br is a /branch of p1 whose list starts with p1's own history
+  const branched = [copied, rec('br', [['p0', 'compact'], ['p1', 'branch']])].join('\n')
+  expect(edgeFromTranscript(branched, 'br', 9)).toMatchObject({ child: 'br', parent: 'p1', kind: 'branch' })
+  // A real compaction keeps its compact parent
+  expect(edgeFromTranscript(rec('p1', [['p0', 'compact']]), 'p1', 9)).toMatchObject({ parent: 'p0', kind: 'compact' })
+  // A compaction of a branch, with no forkedFrom in its file, is still a compaction
+  expect(edgeFromTranscript(rec('p2', [['br', 'compact'], ['p0', 'compact'], ['p1', 'branch']]), 'p2', 9)).toMatchObject({ parent: 'br', kind: 'compact' })
+  // Drawn: the branch hangs under the chain, which keeps its own name
+  const records = indexRecords([
+    { key: 'session:p0', value: { id: 'p0', customTitle: 'cop-er-modeling' } },
+    { key: 'session:br', value: { id: 'br', customTitle: 'understand-records' } },
+    { key: 'edge:p1', value: edgeFromTranscript(rec('p1', [['p0', 'compact']]), 'p1', 1) },
+    { key: 'edge:br', value: edgeFromTranscript(branched, 'br', 2) },
+  ])
+  expect(formatText(flatten(buildTree('p0', records, {})))).toBe(['● cop-er-modeling  ⤓1', '└─ ⑂ understand-records'].join('\n'))
+})
+
 test('/tree burn drops live links and live names in this folder, and keeps the rest', () => {
   const entries = [
     { key: edgeKey('a'), value: { child: 'a', parent: 'p', kind: 'branch', at: 1 } },

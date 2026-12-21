@@ -354,6 +354,19 @@ export function edgeFromTranscript(text, fileSessionId, at) {
     const ownsList = first.via === 'compact'
     if (!ownsList && rec.parents.some((p) => p.via === 'resume')) return null
     if (NOT_A_PARENT.has(first.via)) return null
+    // A /branch made from a session that was itself compacted can list the
+    // parent's own history first, so its first entry is the parent's
+    // "compact" and the "branch" entry comes later (suspected Dec 21, from a
+    // tree that showed the branch folded into its parent's compact chain).
+    // /branch stamps forkedFrom on the entries it copies; a /compact isn't
+    // known to. So when the file has forkedFrom and the list names that
+    // session via "branch", the branch wins.
+    if (first.via === 'compact') {
+      const from = lastForkedFrom(text, fileSessionId)
+      if (from && from !== first.id && rec.parents.some((p) => p.id === from && p.via === 'branch')) {
+        return { child, parent: from, kind: 'branch', at, source: 'transcript', signal: 'forkedFrom' }
+      }
+    }
     return { child, parent: first.id, kind: kindFromVia(first.via), at, source: 'transcript' }
   }
   const parent = lastForkedFrom(text, fileSessionId)
