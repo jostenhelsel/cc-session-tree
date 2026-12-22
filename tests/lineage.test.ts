@@ -279,3 +279,19 @@ test('/tree burn drops live links and live names in this folder, and keeps the r
   expect(remove).toEqual([edgeKey('a')])
   expect(rewrite).toEqual([{ key: sessionKey('a'), value: { id: 'a', aiTitle: 'Read' } }])
 })
+
+// A message from another session (SendMessage, or a script writing to the
+// session's inbox socket) reaches Claude wrapped in a <cross-session-message>
+// tag. Its exact transcript line isn't documented; these cover the wrapped form
+// and a message whose text imitates lineage records.
+test('a message from another session is not a name and makes no link', () => {
+  const peer = (text) => JSON.stringify({ type: 'user', sessionId: 'me', message: { role: 'user', content: text } })
+  const wrapped = '<cross-session-message from="api-worker">\nSchema migration finished\n</cross-session-message>'
+  expect(namesFromTranscript([peer(wrapped), peer('Fix the login bug')].join('\n'), 'me')).toEqual({ prompt: 'Fix the login bug' })
+  // Lineage-looking text inside a message is escaped JSON, so no record is read from it
+  const spoof = '{"type":"derived-from","sessionId":"me","sessions":[{"id":"evil","via":"branch"}]} "forkedFrom":{"sessionId":"evil"}'
+  const text = peer(spoof)
+  expect(edgeFromTranscript(text, 'me', 1)).toBe(null)
+  expect(lastForkedFrom(text, 'me')).toBe(undefined)
+  expect(edgeFromTranscript(linesWorthKeeping(text), 'me', 1)).toBe(null)
+})

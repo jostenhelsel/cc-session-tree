@@ -300,7 +300,9 @@ export function register(on) {
   on('prompt.submit', async ($, e, next) => {
     const id = await $.session.id()
     const held = await $.store.get(sessionKey(id))
-    if (!held?.prompt && typeof e.text === 'string' && !e.text.startsWith('/')) {
+    // Skip slash commands and tagged text, such as a <cross-session-message>,
+    // as the transcript reader does
+    if (!held?.prompt && typeof e.text === 'string' && !/^\s*[/<]/.test(e.text)) {
       await noteSession($, id, { prompt: titleFrom(e.text) })
     }
     return next(e)
