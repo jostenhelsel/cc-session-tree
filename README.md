@@ -36,10 +36,6 @@ This adds the clone as a marketplace in your user settings and reads the mod str
 
 Sessions made before the mod was installed are placed from Claude Code's transcript files, so the tree works on existing projects too.
 
-When something fails, the mod carries on and writes the reason to Claude Code's debug log, as lines starting `session-tree:`. Start Claude Code with `claude --debug` (or `--debug-file /tmp/cc-debug.log`) to see them.
-
-If `/tree` isn't there, mods aren't loading. The usual cause is `"disableAllHooks": true` in your settings, which stops every mod you installed, this one included, while the rest of Claude Code carries on. Since Claude Code 2.1.353 a `true` in `~/.claude/settings.json` wins over a project's `.claude/settings.json`, so a project can't turn hooks back on for you any more; `.claude/settings.local.json` still can. The debug log then shows `hooks module session-tree not loaded: only managed plugins and built-in plugins run`. Nothing is recorded while mods are off: `/branch` and `/compact` links come back from transcripts the next time the tree opens, but subagents started in that time won't appear, and a `/fork` whose transcript has no `derived-from` record shows no parent.
-
 ## Caveat: it reads transcripts
 
 Claude Code has no supported way to ask which session another came from. The mod records `/branch` and `/fork` as they happen through the mods API, but for everything else (sessions made before it was installed, `/compact`, names) it parses the session transcript files in `~/.claude/projects/`, including undocumented `derived-from` and `forkedFrom` lines and `custom-title.json`. [docs/NOTES.md](docs/NOTES.md#how-the-tree-is-built-which-signal-wins) lists which signal wins when they disagree. That format is internal and can change in any Claude Code release, so links or names may break after an update.
