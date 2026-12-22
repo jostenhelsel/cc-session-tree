@@ -1,10 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-<<<<<<< ours
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, forkedFromCount, planBurn } from '../hooks/lineage.js'
-=======
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, planBurn, planPrune, scanKey, GONE_AFTER_MS } from '../hooks/lineage.js'
->>>>>>> theirs
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, forkedFromCount, planBurn, planPrune, scanKey, GONE_AFTER_MS } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -284,7 +280,6 @@ test('/tree burn drops live links and live names in this folder, and keeps the r
   expect(rewrite).toEqual([{ key: sessionKey('a'), value: { id: 'a', aiTitle: 'Read' } }])
 })
 
-<<<<<<< ours
 // A message from another session (SendMessage, or a script writing to the
 // session's inbox socket) reaches Claude wrapped in a <cross-session-message>
 // tag. Its exact transcript line isn't documented; these cover the wrapped form
@@ -299,7 +294,8 @@ test('a message from another session is not a name and makes no link', () => {
   expect(edgeFromTranscript(text, 'me', 1)).toBe(null)
   expect(lastForkedFrom(text, 'me')).toBe(undefined)
   expect(edgeFromTranscript(linesWorthKeeping(text), 'me', 1)).toBe(null)
-=======
+})
+
 test('sessions whose transcript is gone are dropped, with their links, and their children become roots', () => {
   const now = 10 * GONE_AFTER_MS
   const entries = [
@@ -340,5 +336,4 @@ test('sessions whose transcript is gone are dropped, with their links, and their
 test('nothing is dropped while every transcript is still there', () => {
   const listed = new Set(['aaa', 'bbb', 'ccc'])
   expect(planPrune(entries, { listed, cwd: '/w', currentId: 'bbb', now: Date.now() })).toEqual({ gone: [], remove: [] })
->>>>>>> theirs
 })
