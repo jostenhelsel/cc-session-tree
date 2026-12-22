@@ -1,6 +1,6 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
-import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, planBurn } from '../hooks/lineage.js'
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, forkedFromCount, planBurn } from '../hooks/lineage.js'
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -239,9 +239,9 @@ test('with no derived-from record, the last forkedFrom gives a /branch parent', 
 
 test('a /branch of a compacted session is a branch, not another compaction', () => {
   const rec = (id, sessions) => JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: sessions.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
-  const copied = JSON.stringify({ type: 'user', sessionId: 'br', forkedFrom: { sessionId: 'p1', messageUuid: 'm' } })
+  const copied = (type) => JSON.stringify({ type, sessionId: 'br', forkedFrom: { sessionId: 'p1', messageUuid: 'm' } })
   // p1 is p0 compacted; br is a /branch of p1 whose list starts with p1's own history
-  const branched = [copied, rec('br', [['p0', 'compact'], ['p1', 'branch']])].join('\n')
+  const branched = [copied('user'), copied('assistant'), rec('br', [['p0', 'compact'], ['p1', 'branch']])].join('\n')
   expect(edgeFromTranscript(branched, 'br', 9)).toMatchObject({ child: 'br', parent: 'p1', kind: 'branch' })
   // A real compaction keeps its compact parent
   expect(edgeFromTranscript(rec('p1', [['p0', 'compact']]), 'p1', 9)).toMatchObject({ parent: 'p0', kind: 'compact' })
@@ -255,6 +255,15 @@ test('a /branch of a compacted session is a branch, not another compaction', () 
     { key: 'edge:br', value: edgeFromTranscript(branched, 'br', 2) },
   ])
   expect(formatText(flatten(buildTree('p0', records, {})))).toBe(['● cop-er-modeling  ⤓1', '└─ ⑂ understand-records'].join('\n'))
+})
+
+test("a compaction that carries over one record stamped by an earlier /branch stays a compaction", () => {
+  const rec = (id, sessions) => JSON.stringify({ type: 'derived-from', v: 1, sessionId: id, sessions: sessions.map(([sid, via]) => ({ type: 'claude_code_session', id: sid, via })) })
+  // b is a /branch of a, compacted straight away into c; c's copy of b's last
+  // reply still names a in forkedFrom
+  const carried = JSON.stringify({ type: 'assistant', sessionId: 'c', forkedFrom: { sessionId: 'a', messageUuid: 'm' } })
+  expect(edgeFromTranscript([rec('c', [['b', 'compact'], ['a', 'branch']]), carried].join('\n'), 'c', 3)).toMatchObject({ parent: 'b', kind: 'compact' })
+  expect(forkedFromCount(carried, 'a')).toBe(1)
 })
 
 test('/tree burn drops live links and live names in this folder, and keeps the rest', () => {

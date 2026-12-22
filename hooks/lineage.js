@@ -361,9 +361,15 @@ export function edgeFromTranscript(text, fileSessionId, at) {
     // /branch stamps forkedFrom on the entries it copies; a /compact isn't
     // known to. So when the file has forkedFrom and the list names that
     // session via "branch", the branch wins.
+    // A compaction can carry one record over from the session it continues,
+    // and that record may still hold the forkedFrom of an earlier /branch
+    // (reported Dec 21, unconfirmed). /branch stamps every entry it copies,
+    // and it copies at least a prompt and a reply, so one stamp alone isn't
+    // a /branch: without this, compacting a fresh branch read as a branch of
+    // the branch's parent.
     if (first.via === 'compact') {
       const from = lastForkedFrom(text, fileSessionId)
-      if (from && from !== first.id && rec.parents.some((p) => p.id === from && p.via === 'branch')) {
+      if (from && from !== first.id && forkedFromCount(text, from) >= 2 && rec.parents.some((p) => p.id === from && p.via === 'branch')) {
         return { child, parent: from, kind: 'branch', at, source: 'transcript', signal: 'forkedFrom' }
       }
     }
@@ -380,6 +386,13 @@ export function lastForkedFrom(text, fileSessionId) {
   let found
   for (const m of String(text).matchAll(FORKED_FROM)) if (m[1] !== fileSessionId) found = m[1]
   return found
+}
+
+// How many entries in `text` carry a forkedFrom naming `sessionId`
+export function forkedFromCount(text, sessionId) {
+  let n = 0
+  for (const m of String(text).matchAll(FORKED_FROM)) if (m[1] === sessionId) n++
+  return n
 }
 
 // $.fs.read gives at most 4 MiB at a time, so a larger transcript is read in
