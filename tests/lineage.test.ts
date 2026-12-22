@@ -1,6 +1,10 @@
 // Unit tests for the pure lineage logic. No hooks fire here.
 import { expect, test } from 'claude-code/testing'
+<<<<<<< ours
 import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, forkedFromCount, planBurn } from '../hooks/lineage.js'
+=======
+import { agentKey, buildTree, classifySwap, edgeKey, findSessionId, flatten, formatText, indexRecords, rootOf, sessionKey, edgeFromTranscript, parseDerivedFrom, shouldStoreBackfill, namesFromTranscript, sessionLabel, parseTitleFile, isOrphan, linesWorthKeeping, lastForkedFrom, planBurn, planPrune, scanKey, GONE_AFTER_MS } from '../hooks/lineage.js'
+>>>>>>> theirs
 
 const entries = [
   { key: sessionKey('aaa'), value: { id: 'aaa', title: 'Main work', cwd: '/w' } },
@@ -280,6 +284,7 @@ test('/tree burn drops live links and live names in this folder, and keeps the r
   expect(rewrite).toEqual([{ key: sessionKey('a'), value: { id: 'a', aiTitle: 'Read' } }])
 })
 
+<<<<<<< ours
 // A message from another session (SendMessage, or a script writing to the
 // session's inbox socket) reaches Claude wrapped in a <cross-session-message>
 // tag. Its exact transcript line isn't documented; these cover the wrapped form
@@ -294,4 +299,46 @@ test('a message from another session is not a name and makes no link', () => {
   expect(edgeFromTranscript(text, 'me', 1)).toBe(null)
   expect(lastForkedFrom(text, 'me')).toBe(undefined)
   expect(edgeFromTranscript(linesWorthKeeping(text), 'me', 1)).toBe(null)
+=======
+test('sessions whose transcript is gone are dropped, with their links, and their children become roots', () => {
+  const now = 10 * GONE_AFTER_MS
+  const entries = [
+    // Read from disk before, file now gone (purged, or cleaned up after 30 days)
+    { key: sessionKey('old'), value: { id: 'old', cwd: '/w', aiTitle: 'Old work' } },
+    { key: scanKey('old'), value: { mtimeMs: 1, size: 1, v: 7 } },
+    { key: agentKey('old', 'ag'), value: { id: 'ag', sessionId: 'old' } },
+    // Its children: one still on disk, one gone too
+    { key: sessionKey('kid'), value: { id: 'kid', cwd: '/w', startedAt: now - 1 } },
+    { key: edgeKey('kid'), value: { child: 'kid', parent: 'old', kind: 'branch', at: 2 } },
+    { key: sessionKey('gonekid'), value: { id: 'gonekid', cwd: '/w', startedAt: 1 } },
+    { key: edgeKey('gonekid'), value: { child: 'gonekid', parent: 'kid', kind: 'branch', at: 3 } },
+    // Seen start a minute ago, no file yet (a /fork still starting): kept
+    { key: sessionKey('new'), value: { id: 'new', cwd: '/w', startedAt: now - 60_000 } },
+    { key: edgeKey('new'), value: { child: 'new', parent: 'kid', kind: 'fork', at: 4 } },
+    // A parent known only from a link, whose file is gone
+    { key: edgeKey('orphaned'), value: { child: 'orphaned', parent: 'ghost', kind: 'branch', at: 5, source: 'transcript' } },
+    { key: sessionKey('orphaned'), value: { id: 'orphaned', cwd: '/w' } },
+    // Another folder's session is left alone
+    { key: sessionKey('elsewhere'), value: { id: 'elsewhere', cwd: '/other' } },
+    // The current session, before its file is written
+    { key: sessionKey('me'), value: { id: 'me', cwd: '/w' } },
+  ]
+  const listed = new Set(['kid', 'orphaned'])
+  const { gone, remove } = planPrune(entries, { listed, cwd: '/w', currentId: 'me', now })
+  expect(gone.sort()).toEqual(['ghost', 'gonekid', 'old'])
+  expect(remove.sort()).toEqual(
+    [sessionKey('old'), scanKey('old'), agentKey('old', 'ag'), edgeKey('kid'), sessionKey('gonekid'), edgeKey('gonekid'), edgeKey('orphaned')].sort(),
+  )
+
+  // What's left draws 'kid' as a root, with the new /fork under it
+  const kept = entries.filter((e) => !remove.includes(e.key))
+  const records = indexRecords(kept)
+  expect(rootOf('kid', records.parentOf)).toBe('kid')
+  expect(formatText(flatten(buildTree('kid', records, { currentId: 'me' })))).toBe('● kid\n└─ ⑂ new')
+})
+
+test('nothing is dropped while every transcript is still there', () => {
+  const listed = new Set(['aaa', 'bbb', 'ccc'])
+  expect(planPrune(entries, { listed, cwd: '/w', currentId: 'bbb', now: Date.now() })).toEqual({ gone: [], remove: [] })
+>>>>>>> theirs
 })

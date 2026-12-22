@@ -46,6 +46,7 @@ import {
   TRANSCRIPT_CHUNK,
   linesWorthKeeping,
   planBurn,
+  planPrune,
 } from './lineage.js'
 
 const PANE = 'session-tree'
@@ -146,14 +147,33 @@ async function burn($, apply) {
   return plan
 }
 
+// Forget sessions whose transcript is gone (see planPrune). Skipped when the
+// listing doesn't hold the current session's own file, since a folder that
+// looks empty may only be unreadable. Returns how many sessions were dropped.
+async function prune($, listed, cwd, currentId) {
+  if (!listed.has(currentId)) return 0
+  const entries = []
+  for (const key of await $.store.keys()) {
+    if (key.startsWith(PREFIX.session) || key.startsWith(PREFIX.edge) || key.startsWith(PREFIX.agent) || key.startsWith(PREFIX.scan)) {
+      entries.push({ key, value: await $.store.get(key) })
+    }
+  }
+  const { gone, remove } = planPrune(entries, { listed, cwd, currentId, now: Date.now() })
+  for (const key of remove) await $.store.delete(key)
+  return gone.length
+}
+
 async function backfill($, force) {
   const info = await $.session.info()
-  if (!info.transcriptPath) return 0
+  if (!info.transcriptPath) return { added: 0, dropped: 0 }
   const dir = info.transcriptPath.slice(0, info.transcriptPath.lastIndexOf('/'))
   const cwd = await $.session.cwd()
   let added = 0
   const listing = await $.fs.list(dir)
   const folders = new Set(listing.filter((e) => e.kind === 'dir').map((e) => e.name))
+  const listed = new Set(listing.filter((e) => e.kind === 'file' && e.name.endsWith('.jsonl')).map((e) => e.name.slice(0, -'.jsonl'.length)))
+  const currentId = await $.session.id()
+  const dropped = await prune($, listed, cwd, currentId)
   for (const entry of listing) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.jsonl')) continue
     const id = entry.name.slice(0, -'.jsonl'.length)
@@ -176,7 +196,9 @@ async function backfill($, force) {
       // /rename the mod saw live is kept separately, as renamedTo.
       const held = await $.store.get(sessionKey(id))
       await $.store.set(sessionKey(id), { id, cwd, ...held, ...names, customTitle: names.customTitle })
-      const edge = edgeFromTranscript(text, id, entry.mtimeMs)
+      let edge = edgeFromTranscript(text, id, entry.mtimeMs)
+      // A parent whose transcript is gone isn't linked: the child is a root
+      if (edge && !listed.has(edge.parent) && edge.parent !== currentId) edge = null
       const stored = await $.store.get(edgeKey(id))
       // A link an earlier scan read wrongly, which this file no longer gives
       if (!edge && stored?.source === 'transcript') {
@@ -200,7 +222,7 @@ async function backfill($, force) {
       }
     }
   }
-  return added
+  return { added, dropped }
 }
 
 // Read changed transcripts, quietly: a failure leaves the tree as it was.
@@ -321,9 +343,10 @@ export function register(on) {
         return { text: 'Session tree: this forgets ' + what + ' and rebuilds the tree from transcripts. Subagents are kept. A /fork link whose transcript has no derived-from record won\'t come back. Run /tree burn confirm to go ahead.' }
       }
       if (words.includes('rescan')) {
-        const added = await backfill($, true)
+        const { added, dropped } = await backfill($, true)
         $.ui.invalidate('ui.render')
-        return { text: 'Session tree: read every transcript in this project, ' + added + ' parent link' + (added === 1 ? '' : 's') + ' added, updated or removed.' }
+        const gone = dropped ? ', ' + dropped + ' session' + (dropped === 1 ? '' : 's') + ' with no transcript left dropped' : ''
+        return { text: 'Session tree: read every transcript in this project, ' + added + ' parent link' + (added === 1 ? '' : 's') + ' added, updated or removed' + gone + '.' }
       }
       await backfillOnce($)
       showAll = words.includes('all')

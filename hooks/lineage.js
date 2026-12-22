@@ -433,6 +433,60 @@ export function planBurn(entries, inFolder) {
   return { remove, rewrite }
 }
 
+// Sessions whose transcript is gone: deleted by `claude purge`, by Claude
+// Code's own cleanup (`cleanupPeriodDays`, 30 days by default) or by hand.
+// `listed` holds the ids of the .jsonl files now in this folder. A session of
+// this folder (`cwd`) that isn't listed is gone when the mod read its file
+// before (a scan record), knows it only from a transcript (no startedAt), or
+// saw it start more than a day ago (a session that never wrote a transcript).
+// A session it saw start recently is kept, since its file may not exist yet,
+// and so is the current session. An id with no record of its own, named by a
+// link in this folder, is gone too. Returns { gone: [id], remove: [key] }:
+// the gone sessions' records, scan records, subagents and every link to or
+// from them, so a child whose parent is gone becomes a root.
+export const GONE_AFTER_MS = 24 * 60 * 60 * 1000
+
+export function planPrune(entries, { listed, cwd, currentId, now }) {
+  const sessions = new Map()
+  const scanned = new Set()
+  const edges = []
+  const agents = []
+  for (const { key, value } of entries) {
+    if (key.startsWith(PREFIX.scan)) scanned.add(key.slice(PREFIX.scan.length))
+    else if (!value || typeof value !== 'object') continue
+    else if (key.startsWith(PREFIX.session)) sessions.set(value.id, value)
+    else if (key.startsWith(PREFIX.edge)) edges.push({ key, value })
+    else if (key.startsWith(PREFIX.agent)) agents.push({ key, value })
+  }
+  const inFolder = (id) => listed.has(id) || sessions.get(id)?.cwd === cwd
+  const gone = new Set()
+  const check = (id, namedHere) => {
+    if (!id || listed.has(id) || id === currentId || gone.has(id)) return
+    const s = sessions.get(id)
+    if (!s) {
+      if (namedHere) gone.add(id)
+      return
+    }
+    if (s.cwd !== cwd) return
+    const read = scanned.has(id) || s.startedAt === undefined
+    const old = typeof s.startedAt === 'number' && now - s.startedAt > GONE_AFTER_MS
+    if (read || old) gone.add(id)
+  }
+  for (const id of sessions.keys()) check(id, false)
+  for (const { value } of edges) {
+    check(value.child, inFolder(value.parent))
+    check(value.parent, inFolder(value.child))
+  }
+  const remove = new Set()
+  for (const id of gone) {
+    if (sessions.has(id)) remove.add(sessionKey(id))
+    if (scanned.has(id)) remove.add(scanKey(id))
+  }
+  for (const { key, value } of edges) if (gone.has(value.child) || gone.has(value.parent)) remove.add(key)
+  for (const { key, value } of agents) if (gone.has(value.sessionId)) remove.add(key)
+  return { gone: [...gone], remove: [...remove] }
+}
+
 // Whether a backfilled edge may be stored over what's already there.
 // The mod's own edges (seen live) always win over ones read from transcripts.
 export function shouldStoreBackfill(existing, edge) {

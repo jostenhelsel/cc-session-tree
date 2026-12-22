@@ -222,3 +222,27 @@ test('a transcript over the 4 MiB read limit is read in chunks', async ($, on) =
   expect(saved.get('session:big')).toMatchObject({ prompt: 'Huge session' })
   expect(reads).toEqual(['range', 'range'])
 })
+
+test('/tree rescan drops sessions whose transcript was deleted, and their children become roots', async ($, on) => {
+  const saved = new Map<string, unknown>([
+    ['session:parent', { id: 'parent', cwd: '/work', aiTitle: 'Purged work' }],
+    ['scan:parent', { mtimeMs: 4, size: 50, v: 7 }],
+    ['edge:child', { child: 'child', parent: 'parent', kind: 'branch', at: 1, source: 'transcript' }],
+  ])
+  const dir = '/home/me/.claude/projects/-work'
+  stubSession(on, saved, { id: 'child' }, dir + '/child.jsonl')
+  // parent.jsonl is gone; child's transcript still names it
+  on('fs.list', () => ({ value: [{ name: 'child.jsonl', kind: 'file', size: 100, mtimeMs: 5 }] }))
+  on('fs.read', () => ({
+    value: '{"type":"derived-from","v":1,"sessionId":"child","sessions":[{"type":"claude_code_session","id":"parent","via":"branch"}]}\n{"type":"custom-title","customTitle":"Try streaming","sessionId":"child"}\n',
+  }))
+
+  const answer = await $.command.run({ command: 'tree', args: 'rescan' })
+  expect(answer.text).toBe('Session tree: read every transcript in this project, 0 parent links added, updated or removed, 1 session with no transcript left dropped.')
+  expect(saved.has('session:parent')).toBe(false)
+  expect(saved.has('scan:parent')).toBe(false)
+  expect(saved.has('edge:child')).toBe(false)
+
+  const tree = await $.command.run({ command: 'tree', args: 'all text' })
+  expect(tree.text).toBe('● Try streaming  ← you are here')
+})
